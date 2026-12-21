@@ -1,0 +1,6 @@
+.DS_Store
+FollowMe.app/Contents/MacOS/
+FollowMe.app/Contents/_CodeSignature/
+*.zip
+*.wav
+*.log
