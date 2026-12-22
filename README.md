@@ -1,12 +1,18 @@
 # FollowMe
 
-**简体中文** · [English](README.en.md) · [下载预发布版](https://github.com/ChensirJ/FollowMe/releases/tag/v0.1.0)
+**简体中文** · [English](README.en.md) · [下载 v0.2.0](https://github.com/ChensirJ/FollowMe/releases/tag/v0.2.0)
 
 一个悬浮在 Mac 桌面上的胶囊。打字或说出任务，FollowMe 读取目标窗口，结合画面、文字和控件状态，逐步决定下一步操作。模型通过本机 Ollama 运行。
 
+## v0.2.0 · 仅使用 Ollama
+
+语音识别和画面理解都由本机 Ollama 处理。应用不再内置原生 MLX 引擎，无需另装推理框架或保留应用旁的 Models 目录。Ollama 仍可自行使用 GPU 加速。升级时请退出旧版，保留 Ollama 中已下载的两个模型。
+
+[下载 Apple Silicon 安装包](https://github.com/ChensirJ/FollowMe/releases/download/v0.2.0/FollowMe-v0.2.0-arm64.zip) · [校验文件](https://github.com/ChensirJ/FollowMe/releases/download/v0.2.0/SHA256SUMS)
+
 ![FollowMe 的屏幕录制授权提示](Preview.png)
 
-> **实验性预发布。** 可能识别错误或点错控件，操作不一定逐次确认。请在非敏感窗口中监督使用，不要用于付款、删除、发送消息或输入凭据。
+> **使用提醒。** 可能识别错误或点错控件，操作不一定逐次确认。请在非敏感窗口中监督使用，不要用于付款、删除、发送消息或输入凭据。
 
 ## 安装
 
@@ -44,4 +50,15 @@ ollama list
 open FollowMe.app
 ```
 
-入口和核心逻辑在 [FollowMe.swift](FollowMe.swift)。构建脚本使用 Swift 优化编译并在本机签名。仓库中的 app 目录仅包含构建资源，不是可直接运行的安装包。
+入口和核心逻辑在 [FollowMe.swift](Sources/FollowMe.swift)。构建脚本使用 Swift 优化编译并在本机签名。仓库中的 app 目录仅包含构建资源，不是可直接运行的安装包。
+
+
+## 本地基准测试（可选）
+
+构建完成后，使用 macOS 的 Tingting 和 Samantha 语音生成测试样本。确保这两种语音已安装。测试使用四段合成语音、一张固定图片和应用内测试按钮，不会点击外部应用。每项运行四轮，汇总时排除首轮。Python 3 仅用于汇总。
+
+```sh
+./Tests/prepare.sh
+./benchmark.sh
+python3 summarize.py
+```

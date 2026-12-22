@@ -1,12 +1,18 @@
 # FollowMe
 
-[简体中文](README.md) · **English** · [Download prerelease](https://github.com/ChensirJ/FollowMe/releases/tag/v0.1.0)
+[简体中文](README.md) · **English** · [Download v0.2.0](https://github.com/ChensirJ/FollowMe/releases/tag/v0.2.0)
 
 A floating capsule for macOS. Type or speak a task. FollowMe uses the target window, visible text and accessible controls to decide what to do next. Inference runs through local Ollama.
 
+## v0.2.0 · Ollama only
+
+Local Ollama handles both speech recognition and visual reasoning. FollowMe no longer bundles a native MLX engine or needs a separate Models folder. Ollama can still use GPU acceleration. Quit older builds before upgrading and keep the two models installed in Ollama.
+
+[Download for Apple Silicon](https://github.com/ChensirJ/FollowMe/releases/download/v0.2.0/FollowMe-v0.2.0-arm64.zip) · [Checksum](https://github.com/ChensirJ/FollowMe/releases/download/v0.2.0/SHA256SUMS)
+
 ![FollowMe screen recording permission guide](Preview.png)
 
-> **Experimental prerelease.** The assistant can misread a window or click the wrong control without asking first. Supervise it in non-sensitive windows. Do not use it for payments, deletion, sending messages or credentials.
+> **Use with care.** The assistant can misread a window or click the wrong control without asking first. Supervise it in non-sensitive windows. Do not use it for payments, deletion, sending messages or credentials.
 
 ## Install
 
@@ -44,4 +50,15 @@ Install Xcode Command Line Tools with Swift and the macOS SDK. From the reposito
 open FollowMe.app
 ```
 
-[FollowMe.swift](FollowMe.swift) contains the entry point and main logic. The script builds with optimizations and signs locally. The app directory in the source tree contains only build resources, not a runnable binary.
+[FollowMe.swift](Sources/FollowMe.swift) contains the entry point and main logic. The script builds with optimizations and signs locally. The app directory in the source tree contains only build resources, not a runnable binary.
+
+
+## Optional local benchmark
+
+After building, generate the fixtures with the macOS Tingting and Samantha voices. Make sure both are installed. Tests use four synthesized clips, one fixed image and an in-app button, not external applications. The summary excludes the first of four rounds. Python 3 is only needed for the summary.
+
+```sh
+./Tests/prepare.sh
+./benchmark.sh
+python3 summarize.py
+```

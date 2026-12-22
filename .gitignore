@@ -4,3 +4,6 @@ FollowMe.app/Contents/_CodeSignature/
 *.zip
 *.wav
 *.log
+
+Reports/
+Tests/*.aiff

@@ -45,14 +45,25 @@ import SwiftUI
 import AVFoundation
 import ApplicationServices
 
+private final class Loopback: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+ func urlSession(_ session: URLSession,task: URLSessionTask,willPerformHTTPRedirection response: HTTPURLResponse,newRequest request: URLRequest,completionHandler: @escaping (URLRequest?)->Void){completionHandler(nil)}
+}
 enum Local {
+ private static let session:URLSession={
+  let c=URLSessionConfiguration.ephemeral
+  c.connectionProxyDictionary=[:]
+  c.urlCache=nil
+  c.httpShouldSetCookies=false
+  return URLSession(configuration:c,delegate:Loopback(),delegateQueue:nil)
+ }()
  static func request(_ body:[String:Any]) async throws -> String {
+  try Task.checkCancellation()
   var req=URLRequest(url:URL(string:"http://127.0.0.1:11434/api/generate")!)
   req.httpMethod="POST"
   req.timeoutInterval=120
   var job=body;job["keep_alive"]="15m"
   req.httpBody=try JSONSerialization.data(withJSONObject:job)
-  let (data,_)=try await URLSession.shared.data(for:req)
+  let (data,_)=try await session.data(for:req)
   let obj=try JSONSerialization.jsonObject(with:data) as? [String:Any]
   guard let s=obj?["response"] as? String else {throw NSError(domain:"Local",code:1,userInfo:[NSLocalizedDescriptionKey:obj?["error"] as? String ?? "请启动 Ollama"])}
   return s
@@ -490,7 +501,8 @@ struct Pill:View{
   }.buttonStyle(.plain).padding(.leading,16).padding(.trailing,13).frame(width:422,height:64)
    .background(LinearGradient(colors:[Color(red:0.09,green:0.15,blue:0.19),Color(red:0.065,green:0.07,blue:0.11)],startPoint:.leading,endPoint:.trailing),in:Capsule())
    .overlay(Capsule().strokeBorder(Color.white.opacity(0.19),lineWidth:1).allowsHitTesting(false)).preferredColorScheme(.dark)
-   .contextMenu{Button("停止任务"){d.stopLive()};Button("退出 FollowMe"){d.stopLive();NSApp.terminate(nil)}}
+   .contextMenu{
+    Button("停止任务"){d.stopLive()};Button("退出 FollowMe"){d.stopLive();NSApp.terminate(nil)}}
    .task{
     while !Task.isCancelled{
      let missing=need;let first=grants.ax
@@ -514,6 +526,11 @@ struct Pill:View{
  let desk=Desk()
  func applicationDidFinishLaunching(_ note:Notification){
   let args=CommandLine.arguments
+  if args.contains("--benchmark") {Task{await Benchmark.run(desk,folder:URL(fileURLWithPath:args.last!))};return}
+  if args.contains("--engine-check"){
+   print("Ollama · 127.0.0.1:11434")
+   exit(0)
+  }
   if args.contains("--replay"){Task{await desk.replay()};return}
   if args.contains("--permissions"){print("AX",AXIsProcessTrusted(),"Screen",CGPreflightScreenCaptureAccess());exit(0)}
   let r=NSScreen.main!.visibleFrame

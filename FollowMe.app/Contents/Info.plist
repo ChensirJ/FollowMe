@@ -3,6 +3,6 @@
 <key>CFBundleName</key><string>FollowMe</string>
 <key>CFBundleIdentifier</key><string>local.chenhao.FollowMe</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleVersion</key><string>1</string>
+<key>CFBundleVersion</key><string>3</string><key>CFBundleShortVersionString</key><string>0.2.0</string>
 <key>NSMicrophoneUsageDescription</key><string>录制语音指令，仅交给本机 Ollama 转写。</string>
 <key>CFBundleIconFile</key><string>FollowMe</string><key>CFBundleLocalizations</key><array><string>zh-Hans</string><string>en</string></array></dict></plist>
