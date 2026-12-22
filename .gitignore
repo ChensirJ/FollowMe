@@ -7,3 +7,7 @@ FollowMe.app/Contents/_CodeSignature/
 
 Reports/
 Tests/*.aiff
+
+Runtime/
+FollowMe.app/Contents/Resources/Runtime/
+MCP/node_modules/

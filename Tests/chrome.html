@@ -1,0 +1,4 @@
+<!doctype html><meta charset="utf-8"><title>FollowMe 离线验收</title>
+<style>body{margin:12%;font:24px system-ui}button,input{font:inherit;padding:14px;margin:10px}</style>
+<h1>离线验收</h1><button onclick="this.disabled=true;document.getElementById('form').hidden=false">开始测试</button>
+<div id="form" hidden><label>测试内容<input id="entry"></label><button onclick="document.querySelector('output').textContent=document.getElementById('entry').value==='FollowMe 030'?'通过':'请检查内容'">检查结果</button></div><output></output>

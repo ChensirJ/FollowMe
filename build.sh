@@ -1,10 +1,17 @@
 #!/bin/zsh
-set -e
+set -eu
 cd "${0:A:h}"
-a=FollowMe.app
-mkdir -p "$a/Contents/MacOS"
+tmp=$(mktemp -d)
+a="$tmp/FollowMe.app"
+mkdir -p "$a/Contents/MacOS" "$a/Contents/Resources"
+cp FollowMe.app/Contents/Info.plist "$a/Contents/"
+cp FollowMe.app/Contents/Resources/FollowMe.icns "$a/Contents/Resources/"
+ditto Runtime "$a/Contents/Resources/Runtime"
 swiftc -O -parse-as-library -swift-version 5 Sources/*.swift -o "$a/Contents/MacOS/FollowMe"
 plutil -lint "$a/Contents/Info.plist"
 xattr -cr "$a"
 codesign --force --sign - "$a"
-codesign --verify "$a"
+codesign --verify --strict "$a"
+ditto --noextattr "$a" FollowMe.app
+codesign --verify FollowMe.app
+ditto -c -k --norsrc --noextattr --keepParent "$a" FollowMe-v0.5.0-fix2-arm64.zip

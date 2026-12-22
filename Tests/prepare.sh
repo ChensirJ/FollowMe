@@ -9,3 +9,6 @@ sample a Tingting '先打开计算器，然后打开日历'
 sample b Tingting '改成打开词典'
 sample c Tingting '停止'
 sample test Samantha 'Open Safari'
+
+sample chain Tingting '打开计算器，然后打开词典'
+sample web Tingting '点击开始测试，然后点击测试内容输入框'

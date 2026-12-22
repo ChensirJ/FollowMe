@@ -1,64 +1,48 @@
 # FollowMe
 
-[简体中文](README.md) · **English** · [Download v0.2.0](https://github.com/ChensirJ/FollowMe/releases/tag/v0.2.0)
+[简体中文](README.md) · **English** · [Download for Apple Silicon](https://github.com/ChensirJ/FollowMe/releases/download/v0.5.0-fix2/FollowMe-v0.5.0-fix2-arm64.zip) · [SHA-256](https://github.com/ChensirJ/FollowMe/releases/download/v0.5.0-fix2/SHA256SUMS)
 
-A floating capsule for macOS. Type or speak a task. FollowMe uses the target window, visible text and accessible controls to decide what to do next. Inference runs through local Ollama.
+Type or speak a task into a floating macOS panel. Try “打开计算器，然后打开词典” (open Calculator, then Dictionary). Say “停止” to stop or “改成打开日历” to redirect. Stopping does not undo completed actions. Commands are primarily tested in Chinese.
 
-## v0.2.0 · Ollama only
+![FollowMe](Preview.png)
 
-Local Ollama handles both speech recognition and visual reasoning. FollowMe no longer bundles a native MLX engine or needs a separate Models folder. Ollama can still use GPU acceleration. Quit older builds before upgrading and keep the two models installed in Ollama.
+## v0.5.0 Fix 2 · Build 11
 
-[Download for Apple Silicon](https://github.com/ChensirJ/FollowMe/releases/download/v0.2.0/FollowMe-v0.2.0-arm64.zip) · [Checksum](https://github.com/ChensirJ/FollowMe/releases/download/v0.2.0/SHA256SUMS)
+- Adaptive voice detection, low-frequency filtering and bounded gain. Periodic partial transcripts are previews, not native streaming decoding. Only final transcripts drive actions.
+- Local Ollama tool calls, macOS Accessibility, Metal and Vision OCR. Verified control hints can be cleared with “清除经验”.
+- The Swift MCP client controls local HTML in an isolated Chrome session, checks focus and reads back values. It does not use your signed-in profile or blindly click another window on failure.
 
-![FollowMe screen recording permission guide](Preview.png)
+## Setup
 
-> **Use with care.** The assistant can misread a window or click the wrong control without asking first. Supervise it in non-sensitive windows. Do not use it for payments, deletion, sending messages or credentials.
-
-## Install
-
-- The binary requires **Apple Silicon (arm64) and macOS 27.3 or later**. Tested on an Apple M5 with 16 GB of memory. The app is ad hoc signed and not notarized. macOS may block it. You can review the source and build locally instead.
-- Install and start [Ollama](https://ollama.com/) on `127.0.0.1:11434`. The models are not bundled. Their initial download requires internet access.
+1. Apple Silicon, macOS 27.3+. Quit older builds, unzip and move FollowMe.app into Applications. This experimental build is ad hoc signed and not notarized. If blocked, review and build the source.
+2. Run [Ollama](https://ollama.com/) at 127.0.0.1:11434. Models are not bundled; the initial downloads require a connection.
 
 ```sh
 ollama pull qwen3.5:4b
 ollama pull frozenlab/qwen3-asr:0.6b
-ollama list
 ```
 
-Download the ZIP and SHA256SUMS from the release page. Run `shasum -a 256 -c SHA256SUMS` in the download directory. Unzip, move FollowMe.app to Applications and launch it. Run only one version at a time.
+3. In System Settings → Privacy & Security, grant Accessibility and Screen & System Audio Recording. Voice also requires Microphone. Reauthorize and restart after changing builds if needed.
+4. Install Google Chrome for web tasks. Node.js 22.23.5 and Chrome DevTools MCP 1.17.0 are bundled. Save the [fixture](Tests/chrome.html) locally, enter this command and select the file. Expect “通过” on the page.
 
-## First steps
+> 打开离线网页，点击开始测试，然后点击测试内容输入框，输入“FollowMe 030”，然后点击检查结果
 
-1. Click **去设置** in the capsule. Under Privacy & Security, enable **Accessibility** for clicking and typing, and **Screen & System Audio Recording** for window recognition. Use the folder icon to locate the app if it is missing from the list. Relaunch when prompted.
-2. Focus a window. In Clock, start with a read-only request: `只观察，顶部有哪些标签？` (identify the tabs). Press Return. Then try `点击秒表标签` (click Stopwatch).
-3. Click the microphone and grant microphone access for continuous voice input. Say `停止` to stop or `改成打开词典` to switch to Dictionary. Speech can interrupt a task but does not undo completed actions.
-4. Use the stop button or press Esc while the capsule has focus. Drag the waveform to move the capsule. Right-click to quit.
+Use “关闭离线网页” to close the session. Use only trusted pages. Inference is local by default. The browser restricts network requests and disables usage statistics and CrUX, not an OS-level network sandbox. Optional external queries require per-query approval. Other apps may still connect. Supervise execution; avoid credentials, payments, deletions and sensitive messages.
 
-## Design and limits
+## Replay tests
 
-- ScreenCaptureKit captures the target window. Metal and Core Image detect changes. Vision OCR runs alongside accessibility inspection. The model reasons per step, not on every frame.
-- Apps are discovered locally. Results depend on accessible controls, window state and model accuracy. The UI and commands primarily target Chinese. Automated typing is limited to text in the instruction.
-- Inference can run locally after setup. Audio uses temporary WAV files. Screenshots and instructions go to local Ollama. Apps being controlled may still access the network.
-- This build keeps a 750 ms pause window and attempts early transcription, discarding preliminary results if speech resumes. Synthetic audio and fixed-image tests do not demonstrate end-to-end live performance. A new signature may require granting permissions again.
+Five synthesized clips, one trial each. Both gates scored 5/5 at normal volume. At 1/16 amplitude the previous gate scored 0/5 and the new gate 5/5, counting missed triggers as failures. Median onset at normal volume: 150 → 100 ms; full processing and transcription: 108 → 116 ms. These are not live microphone results. Far-field speech, real noise and live interruptions need further testing.
 
 ## Build from source
 
-Install Xcode Command Line Tools with Swift and the macOS SDK. From the repository root:
+Use Xcode command line tools and the official Node.js 22.23.5 arm64 distribution including LICENSE. Initial dependency setup requires internet. Release users can skip this.
 
 ```sh
+./prepare-runtime.sh
 ./build.sh
-open FollowMe.app
+zsh Tests/Comparison/check.sh
+zsh Tests/prepare.sh
+zsh Tests/voicebench.sh
 ```
 
-[FollowMe.swift](Sources/FollowMe.swift) contains the entry point and main logic. The script builds with optimizations and signs locally. The app directory in the source tree contains only build resources, not a runnable binary.
-
-
-## Optional local benchmark
-
-After building, generate the fixtures with the macOS Tingting and Samantha voices. Make sure both are installed. Tests use four synthesized clips, one fixed image and an in-app button, not external applications. The summary excludes the first of four rounds. Python 3 is only needed for the summary.
-
-```sh
-./Tests/prepare.sh
-./benchmark.sh
-python3 summarize.py
-```
+Replay requires Tingting and Samantha system voices. Optional `zsh Tests/live.sh` opens isolated Chrome and switches real apps. Save your work first.
