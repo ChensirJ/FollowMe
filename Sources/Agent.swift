@@ -16,13 +16,15 @@ struct Routine:Codable,Equatable {
 }
 @MainActor final class Journey {
  var db=UserDefaults.standard
+ var lastPurpose:String?
+ var recent=[Routine]()
  var origin:NSRunningApplication?
  var last:Routine?
  var pending:Routine?
  var checkpoint:(WebSession,String,String)?
  var model="qwen3.5:4b"
  func clear(){
-  origin=nil;last=nil;pending=nil;checkpoint=nil
+  lastPurpose=nil;recent=[];origin=nil;last=nil;pending=nil;checkpoint=nil
  }
 }
 
@@ -60,14 +62,61 @@ extension Desk {
    history.append("open "+n)
   }
   journey.last=routine
+  for n in routine.names{
+   let item=try appRoutine([n])
+   journey.recent.removeAll{$0.paths==item.paths}
+   journey.recent=Array((journey.recent+[item]).suffix(6))
+  }
   status="已核实 "+String(routine.names.count)+" 步 · "+(routine.names.last ?? "")
  }
  func runGoal(_ raw:String)async throws{
   try Task.checkCancellation()
   discover()
-  let g=raw.trimmingCharacters(in:.whitespacesAndNewlines)
+  let g=Language.command(raw)
   let j=journey
+  if g != "记住选择"{j.lastPurpose=nil}
+  if g=="观察变化"{try await observeChanges();return}
   if g=="清除本次记录"{j.clear();try await drive(g);return}
+  if ["刚才那个","上一个应用","再打开刚才那个","再来一次","刚才的应用"].contains(g){
+   if g=="刚才的应用"{status=j.recent.map{$0.names[0]}.joined(separator:" → ");return}
+   let pick=g=="再来一次" ? j.last:(g=="上一个应用" ? j.recent.dropLast().last:j.recent.last)
+   guard let r=pick else{throw fail("暂无已核实的应用记录")}
+   j.pending=nil;j.checkpoint=nil;try await activateRoutine(r);return
+  }
+  if g=="记住选择"{
+   guard let key=j.lastPurpose,let r=j.last,r.names.count==1,let url=catalog[r.names[0]],ws.frontmostApplication?.bundleURL==url else{throw fail("请先完成单应用自主任务")}
+   Capabilities.learn(Capabilities.scope(url),"purpose",key)
+   j.lastPurpose=nil;status="已记住本机选择";return
+  }
+  j.lastPurpose=nil
+  if g.hasPrefix("自主："){
+   j.pending=nil;j.checkpoint=nil;j.last=nil
+   let clauses=String(g.dropFirst(3)).components(separatedBy:"；")
+   let input=clauses[0].trimmingCharacters(in:.whitespacesAndNewlines)
+   guard clauses.count==1 || (clauses.count==2 && clauses[1].hasPrefix("只读") && Locator.readOnly(clauses[1])) else{throw fail("用途后仅支持只读问题")}
+   guard !input.isEmpty,!Locator.sensitive(input) else{throw fail("请仅描述要打开的应用用途")}
+   status="匹配本机应用…"
+   let key=Capabilities.hash(input)
+   let matches=Set(catalog.values).filter{Capabilities.known(Capabilities.scope($0),"purpose",key)}
+   let plan:Routine
+   if matches.count==1,let name=catalog.keys.sorted().first(where:{catalog[$0]==matches.first}){
+    plan=try appRoutine([name])
+   }else{plan=try await infer(input)}
+   try Task.checkCancellation()
+   try await activateRoutine(plan)
+   if clauses.count==2,let n=plan.names.last{
+    guard let front=ws.frontmostApplication,front.bundleURL==catalog[n] else{throw fail("目标已变化")}
+    target=front
+    try await drive(clauses[1]);return
+   }
+   j.lastPurpose=key
+   for n in plan.names.suffix(1){
+    do{try await inventory(n)}
+    catch is CancellationError{throw CancellationError()}
+    catch{guard ws.frontmostApplication?.bundleURL==catalog[n] else{throw fail("前台已切换，停止学习")};status="已打开 "+n+"，控件未核实"}
+   }
+   return
+  }
   if g=="返回原应用"{
    guard let a=j.origin,!a.isTerminated else{throw fail("没有可恢复的前台应用")}
    a.activate(options:[])

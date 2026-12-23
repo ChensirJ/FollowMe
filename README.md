@@ -1,73 +1,79 @@
-# FollowMe
+<p align="center"><img src="docs/icon.png" width="100" alt="FollowMe app icon"></p>
+<h1 align="center">FollowMe</h1>
+<p align="center">Control your Mac by voice or text from one floating panel.</p>
+<p align="center"><strong>English</strong> · <a href="README.zh-CN.md">简体中文</a></p>
+<p align="center"><a href="https://github.com/ChensirJ/FollowMe/releases/download/v3.0.0/FollowMe-3.0.0-build26-arm64.zip"><strong>Download v3.0.0 for Apple Silicon</strong></a> · <a href="https://github.com/ChensirJ/FollowMe/releases/tag/v3.0.0">Release notes &amp; SHA-256</a></p>
 
-**简体中文** · [English](README.en.md)
+<p align="center"><img src="docs/en.png" width="422" alt="FollowMe floating panel in English"></p>
 
-**[v2.1.0 · 下载签名安装包](https://github.com/ChensirJ/FollowMe/releases/download/v2.1.0/FollowMe-2.1.0-build24-arm64.zip)** · [SHA-256](https://github.com/ChensirJ/FollowMe/releases/tag/v2.1.0)
+FollowMe is a native Swift assistant for macOS. It runs models locally through Ollama, switches between apps, reads the active window and checks the results of actions. Double-press **Option** to focus the panel. Press **Esc** to stop a task. Stopping does not undo completed actions.
 
-开发签名，未公证。仅在原机从 Build 23 原位升级时验证了辅助功能与屏幕录制权限保留；首次安装需授权。
+## Try it
 
+| Type this | What happens |
+| --- | --- |
+| `Open Calculator, then open Dictionary` | Opens both installed apps in order and checks which app is active. |
+| `Goal: inspect system logs` | Suggests an app without launching it. Review the choice, then type `Run plan`. |
+| `Auto: inspect system logs` | Chooses and opens an app directly. Use `Remember choice` to reuse a verified selection. |
+| `Previous app` · `Recent apps` · `Repeat` | Recalls verified app switches, not keystrokes or form submissions. |
+| `Observe changes` | Samples the active window for five seconds and reports full and partial OCR passes. |
 
+The interface follows the macOS language at launch: Simplified Chinese for Chinese preferences, English otherwise. Common commands work in either language. Use exact installed app names and visible control labels. Some advanced commands still use Chinese syntax.
 
-用一句话让 Mac 连续操作多个应用。在悬浮窗打字或点麦克风说话，例如「打开计算器，然后打开词典」。执行中可说「停止」或「改成打开日历」。已完成的操作不会自动撤销。
+## Architecture
 
-![FollowMe 悬浮窗](Preview.png)
-
-## 2.1.0 · Build 24
-
-- 输入「目标：我想管理电脑里的字体」。本机 Ollama 根据已安装应用的中英文名称和已观察的控件类型推荐工具，只出计划。查看无误后输入「执行计划」。这是应用选择，不会自动更改字体。
-- 「依次打开 应用甲、应用乙」在应用名都能唯一匹配时直接解析顺序。「规划：依次打开 …」则先预览。
-- 「学习应用：应用全名」会打开应用，读取前台窗口可交互的控件类型与数量。用「能力地图」看汇总，「清除经验」移除学习记录。按路径、标识和版本隔离；不在地图中保存屏幕截图或输入内容。控件经验不授权盲点。
-- 网页目标暂不可用时最多等约 3 秒；不会因反馈不确定重复提交。网络搜索默认关闭。
-
-## 2.0
-
-### 从目标到可复用技能
-1. 输入「规划：先打开 System Information，然后打开 Audio MIDI Setup」。本机 Ollama 仅可从指令中出现的已安装应用提议顺序。短规划优先本地已有 qwen3.5:2b，否则使用 qwen3.5:4b。不会自动下载或执行计划。
-2. 查看提示后输入「执行计划」。也可直接用「打开计算器，然后打开词典」。每次切换后验证前台和应用路径。
-3. 输入「记为技能晨间」，以后用「运行技能晨间」「技能列表」「删除技能晨间」。最多 32 个，保存在本机偏好设置，只保存已核实的应用名与安装路径，不保存输入内容。应用位置改变时需重建。
-4. 「返回原应用」恢复之前的前台，不撤销内容。网页等待超时或中断后可输入「继续任务」，只在同一会话和网址重新检查等待条件，不重播前序点击。关闭网页、清除本次记录或开启新任务会失去续跑点。
-5. 双击 Option 尝试唤起胶囊，执行期间外部鼠标按下会尝试取消后续操作。需要系统允许全局事件监听。首次使用请先在非敏感窗口试用。任务末尾显示耗时。
-
-
-- **先核验再继续**：在网页任务中加入「等待出现“通过”」，仅在匹配可见的结构化文字后继续；约 5 秒仍未找到时中止，不重复点击。悬浮窗显示当前通道及分段进度。
-- **严格离线默认开启**：右键胶囊可允许逐次询问外部搜索。输入「严格离线」再次禁用。只有主动允许后才会询问，不影响其他应用自己的网络访问。
-- **本机检查**：从右键菜单或输入「本机检查」核对 Ollama、模型、Chrome、MCP 和桌面权限，不打开麦克风。可用「清除本次记录」清理会话。
-- **离线语音**：自适应语音检测、低频过滤、限幅增益。说话时尝试分段预转写，只有最终文本参与执行，不是模型原生流式解码。
-- **桌面操作**：本地 Ollama 工具调用，结合 macOS 辅助功能、Metal 画面处理与 Vision OCR。用已验证的控件经验辅助定位；输入「清除经验」可删除记录。
-- **Chrome**：Swift MCP 客户端在隔离的 Chrome 会话中操作本地 HTML，回读焦点、输入值和页面变化。不接管日常浏览器登录状态，也不会在定位失败时盲点其他窗口。
-
-## 安装
-
-1. 安装包要求 Apple Silicon、macOS 27.3 或更高。退出旧版，解压并将 FollowMe.app 放入「应用程序」。这是Apple Development 开发签名、未公证的测试版；如系统阻止打开，可审阅源码后自行构建。
-2. 启动 [Ollama](https://ollama.com/)，保持服务地址为本机 127.0.0.1:11434。首次下载模型需要联网，模型不在 ZIP 中。
-
-```sh
-ollama pull qwen3.5:4b
-ollama pull frozenlab/qwen3-asr:0.6b
+```mermaid
+flowchart TD
+  UI["Floating panel · text or voice"] --> Command["Bilingual command parser"]
+  UI --> ASR["Local speech recognition"] --> Command
+  Command --> Plan["Task planner and session context"]
+  Plan <-->|"When needed"| LLM["Ollama · localhost"]
+  Plan --> Route{"Choose a path"}
+  Route -->|Desktop and regular browser| AX["macOS Accessibility"]
+  Route -->|Isolated local HTML| MCP["Swift MCP client · Chrome DevTools"]
+  Route -->|Visual evidence| Vision["ScreenCaptureKit → Metal → Vision OCR"]
+  Vision -->|Locate and recheck| AX
+  AX --> Verify{"Result verified?"}
+  MCP --> Verify
+  Verify -->|Yes| Next["Next step or finish"]
+  Next --> Memory["Local control hints and app choices"]
+  Memory --> Plan
+  Verify -->|Stale target| Plan
+  Verify -->|Ambiguous or unsafe| Stop["Stop and ask the user"]
 ```
 
-3. 在「系统设置 → 隐私与安全性」中为实际运行的版本开启辅助功能、屏幕与系统音频录制，语音模式另需麦克风。更换构建后可能需要重新授权并重启应用。
-4. 网页模式需要本机 Google Chrome。安装包已含 Node.js 22.23.5 和 Chrome DevTools MCP 1.17.0，无需另装 Node。将 [示例页面](Tests/chrome.html) 保存为本地 HTML，输入下方指令并选择该文件，页面应显示「通过」。
+**What changed in 3.0:** FollowMe combines changes across frames before running OCR, checks app identity before reusing a selection, and can wait for a local form to reveal its next control. For a constrained goal, open [the example form](Tests/flex30.html) locally with `Open offline page`, then enter `Web: 达成：就绪；代号=Delta；允许：核对、展开`. The button list grants permission, not a click order. This mode supports one named field, not arbitrary websites.
 
-> 打开离线网页，点击开始测试，然后点击测试内容输入框，输入“FollowMe 030”，然后点击检查结果，然后等待出现“通过”
+## Install
 
-输入「关闭离线网页」结束会话。仅操作可信页面。推理默认在本机完成；隔离浏览器禁用使用统计和 CrUX，并限制网络请求，但不是系统级断网沙箱。可选联网查询需逐次确认关键词。第三方应用自身仍可能联网。请监督运行，不要用于密码、付款、删除或发送敏感内容。
+1. **Apple Silicon · macOS 27.3 or newer.** Quit FollowMe, unzip the release asset and move the app to Applications. For upgrades, replace the previous app at the same path. This is an **Apple Development** build, not notarized. Gatekeeper may block it on other Macs. You can review the source and build locally.
+2. Start [Ollama](https://ollama.com/) on `127.0.0.1:11434`. Models are not bundled. Download them once while online:
 
-## 0.5.0 Fix 2 历史回放（非 2.1 测试）
+   ```sh
+   ollama pull qwen3.5:4b
+   ollama pull frozenlab/qwen3-asr:0.6b  # optional for voice
+   ```
 
-5 条合成语音各测一次，正常音量两版均为 5/5；振幅降至 1/16 后，旧门限 0/5，新门限 5/5（未触发计失败）。正常音量触发中位数 150 → 100 ms，整段处理与转写中位数 108 → 116 ms。不是实际麦克风端到端延迟；真人远场、噪声和实时打断仍待验证。
+3. In **System Settings → Privacy & Security**, enable Accessibility and Screen & System Audio Recording. Microphone access is only needed for voice. Restart if requested. Type `Check setup` to check dependencies.
+4. For local web tasks, install Google Chrome. The ZIP includes Node.js 22.23.5 and Chrome DevTools MCP 1.17.0.
 
-## 从源码构建
+## Privacy and limits
 
-使用 Xcode 命令行工具和官方 Node.js 22.23.5 arm64 发行版（含 LICENSE）。首次准备依赖需要联网。仅安装 Release 的用户可跳过。
+- Model inference stays local. The external search tool defaults to off and asks before each permitted query. This is **not** a system firewall.
+- A normal browser window uses Accessibility and visual checks. Searching a live website sends your query to that site. Local HTML tasks use a separate Chrome profile with network restrictions. Open only trusted files.
+- `Clear session` resets task context. `Clear experience` removes learned hints. Saved skills are separate. Keep control of payments, credentials, destructive actions and sensitive messages.
+- [Test notes](docs/verification.md) separate real-site checks, offline fixtures and synthetic frame benchmarks.
+
+## Build from source
+
+Install Xcode Command Line Tools and the official arm64 Node.js 22.23.5 distribution with its LICENSE. Dependency setup requires a connection. Use a separate checkout, not your installed app.
 
 ```sh
 ./prepare-runtime.sh
-# 本地构建默认临时签名。固定签名请先设置 FOLLOWME_SIGN_ID 为自己的签名证书指纹。
 ./build.sh
-zsh Tests/Comparison/check.sh
-zsh Tests/prepare.sh
-zsh Tests/voicebench.sh
+swiftc Sources/Language.swift Tests/Language30.swift -o /tmp/followme-language
+/tmp/followme-language -AppleLanguages '(en)'
+/tmp/followme-language -AppleLanguages '(zh-Hans)'
 ```
 
-语音回放需要 Tingting 和 Samantha 系统语音。可选的 `zsh Tests/live.sh` 会打开隔离 Chrome 并切换实际应用，请先保存工作。
+Local builds use ad hoc signing unless you set `FOLLOWME_SIGN_ID` to your own signing identity. Changing signatures can require reauthorization. The repository app directory is a build template, not the signed download.

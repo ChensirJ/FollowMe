@@ -37,7 +37,7 @@ actor MCP {
   p.environment=["HOME":NSHomeDirectory(),"PATH":"/usr/bin:/bin","TMPDIR":NSTemporaryDirectory(),"CI":"1"]
   p.standardInput=input;p.standardOutput=out
   try p.run()
-  _=try rpc("initialize",["protocolVersion":"2025-06-18","clientInfo":["name":"FollowMe","version":"2.1.0"],"capabilities":J()])
+  _=try rpc("initialize",["protocolVersion":"2025-06-18","clientInfo":["name":"FollowMe","version":"3.0.0"],"capabilities":J()])
   _=try rpc("notifications/initialized",[:],notify:true)
   names=Set((try rpc("tools/list",[:])["tools"] as? [J] ?? []).compactMap{$0["name"] as? String})
  }

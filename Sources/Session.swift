@@ -13,7 +13,7 @@ extension Desk {
    let names=list.compactMap{$0["name"] as? String}
    for model in ["qwen3.5:4b","frozenlab/qwen3-asr:0.6b"] where !names.contains(model){issues.append(model)}
   }else{issues.append("Ollama")}
-  if !Task.isCancelled{status=issues.isEmpty ? "本机检查通过 · 2.1":"待检查："+issues.joined(separator:"、")}
+  if !Task.isCancelled{status=issues.isEmpty ? "本机检查通过 · 3.0":"待检查："+issues.joined(separator:"、")}
  }
  func recordStep(_ route:String,_ index:Int,_ count:Int){
   completedSteps=index;totalSteps=count

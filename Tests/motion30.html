@@ -1,0 +1,4 @@
+<!doctype html><meta charset="utf-8"><title>FollowMe motion check</title>
+<style>body{font:40px system-ui;background:white;color:#123}#box{width:230px;padding:10px;margin:80px;background:#eee}</style>
+<p>FollowMe local motion test</p><div id="box">COUNT 0</div>
+<script>let i=0;let t=setInterval(()=>{let b=document.querySelector('#box');b.textContent='COUNT '+(++i);b.style.background=i%2?'#ffda88':'#eef';if(i==30)clearInterval(t)},390)</script>

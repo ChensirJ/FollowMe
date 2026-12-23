@@ -1,70 +1,79 @@
-# FollowMe
+<p align="center"><img src="docs/icon.png" width="100" alt="FollowMe app icon"></p>
+<h1 align="center">FollowMe</h1>
+<p align="center">Control your Mac by voice or text from one floating panel.</p>
+<p align="center"><strong>English</strong> · <a href="README.zh-CN.md">简体中文</a></p>
+<p align="center"><a href="https://github.com/ChensirJ/FollowMe/releases/download/v3.0.0/FollowMe-3.0.0-build26-arm64.zip"><strong>Download v3.0.0 for Apple Silicon</strong></a> · <a href="https://github.com/ChensirJ/FollowMe/releases/tag/v3.0.0">Release notes &amp; SHA-256</a></p>
 
-[简体中文](README.md) · **English**
+<p align="center"><img src="docs/en.png" width="422" alt="FollowMe floating panel in English"></p>
 
-**[v2.1.0 · Download signed ZIP](https://github.com/ChensirJ/FollowMe/releases/download/v2.1.0/FollowMe-2.1.0-build24-arm64.zip)** · [SHA-256](https://github.com/ChensirJ/FollowMe/releases/tag/v2.1.0)
+FollowMe is a native Swift assistant for macOS. It runs models locally through Ollama, switches between apps, reads the active window and checks the results of actions. Double-press **Option** to focus the panel. Press **Esc** to stop a task. Stopping does not undo completed actions.
 
-Development signature, not notarized. Permission retention was verified only for an in-place upgrade from build 23 on the original Mac. New installs require authorization.
+## Try it
 
+| Type this | What happens |
+| --- | --- |
+| `Open Calculator, then open Dictionary` | Opens both installed apps in order and checks which app is active. |
+| `Goal: inspect system logs` | Suggests an app without launching it. Review the choice, then type `Run plan`. |
+| `Auto: inspect system logs` | Chooses and opens an app directly. Use `Remember choice` to reuse a verified selection. |
+| `Previous app` · `Recent apps` · `Repeat` | Recalls verified app switches, not keystrokes or form submissions. |
+| `Observe changes` | Samples the active window for five seconds and reports full and partial OCR passes. |
 
+The interface follows the macOS language at launch: Simplified Chinese for Chinese preferences, English otherwise. Common commands work in either language. Use exact installed app names and visible control labels. Some advanced commands still use Chinese syntax.
 
-Type or speak a task into a floating macOS panel. Try “打开计算器，然后打开词典” (open Calculator, then Dictionary). Say “停止” to stop or “改成打开日历” to redirect. Stopping does not undo completed actions. Commands are primarily tested in Chinese.
+## Architecture
 
-![FollowMe](Preview.png)
-
-## 2.1.0 · Build 24
-
-Try 目标：我想管理电脑里的字体 to propose an installed application based on purpose. Review it before 执行计划. 学习应用：Font Book reads the roles/counts of visible interactive controls. 能力地图 shows totals; 清除经验 clears learned hints. Profiles are scoped by app version and do not store screenshots or entered text. Offline web tasks can wait for disabled controls to become available without replaying actions.
-
-## 2.0
-
-### From a plan to a reusable routine
-1. Try 规划：先打开 System Information，然后打开 Audio MIDI Setup. The planner can propose only installed apps mentioned in the request. For short plans it prefers an installed qwen3.5:2b, otherwise qwen3.5:4b.
-2. Review the order and type 执行计划. Each foreground app and path is checked.
-3. Use 记为技能晨间, 运行技能晨间, 技能列表 and 删除技能晨间. Up to 32 routines store verified app names and paths in local preferences, not typed content.
-4. 返回原应用 restores focus, not data. 继续任务 resumes a web wait in the same session and URL without replaying earlier clicks. Closing the session, clearing history or starting another task can invalidate it.
-5. Double Option requests the panel; external mouse clicks during a task request cancellation. System event permissions may be required.
-
-
-- **Wait for evidence** with 等待出现“通过” before continuing a web task. A missing result stops the chain after about five seconds. The panel displays route and phase progress.
-- **External search off by default**. Right-click to allow per-query prompts. Enter 严格离线 to disable again. This does not restrict other applications.
-- **Local checks**: use the context menu or 本机检查 to inspect local models, Chrome, MCP and desktop permissions without opening the microphone. 清除本次记录 clears session history.
-- Adaptive voice detection, low-frequency filtering and bounded gain. Periodic partial transcripts are previews, not native streaming decoding. Only final transcripts drive actions.
-- Local Ollama tool calls, macOS Accessibility, Metal and Vision OCR. Verified control hints can be cleared with “清除经验”.
-- The Swift MCP client controls local HTML in an isolated Chrome session, checks focus and reads back values. It does not use your signed-in profile or blindly click another window on failure.
-
-## Setup
-
-1. Apple Silicon, macOS 27.3+. Quit older builds, unzip and move FollowMe.app into Applications. This experimental build is signed with Apple Development and not notarized. If blocked, review and build the source.
-2. Run [Ollama](https://ollama.com/) at 127.0.0.1:11434. Models are not bundled; the initial downloads require a connection.
-
-```sh
-ollama pull qwen3.5:4b
-ollama pull frozenlab/qwen3-asr:0.6b
+```mermaid
+flowchart TD
+  UI["Floating panel · text or voice"] --> Command["Bilingual command parser"]
+  UI --> ASR["Local speech recognition"] --> Command
+  Command --> Plan["Task planner and session context"]
+  Plan <-->|"When needed"| LLM["Ollama · localhost"]
+  Plan --> Route{"Choose a path"}
+  Route -->|Desktop and regular browser| AX["macOS Accessibility"]
+  Route -->|Isolated local HTML| MCP["Swift MCP client · Chrome DevTools"]
+  Route -->|Visual evidence| Vision["ScreenCaptureKit → Metal → Vision OCR"]
+  Vision -->|Locate and recheck| AX
+  AX --> Verify{"Result verified?"}
+  MCP --> Verify
+  Verify -->|Yes| Next["Next step or finish"]
+  Next --> Memory["Local control hints and app choices"]
+  Memory --> Plan
+  Verify -->|Stale target| Plan
+  Verify -->|Ambiguous or unsafe| Stop["Stop and ask the user"]
 ```
 
-3. In System Settings → Privacy & Security, grant Accessibility and Screen & System Audio Recording. Voice also requires Microphone. Reauthorize and restart after changing builds if needed.
-4. Install Google Chrome for web tasks. Node.js 22.23.5 and Chrome DevTools MCP 1.17.0 are bundled. Save the [fixture](Tests/chrome.html) locally, enter this command and select the file. Expect “通过” on the page.
+**What changed in 3.0:** FollowMe combines changes across frames before running OCR, checks app identity before reusing a selection, and can wait for a local form to reveal its next control. For a constrained goal, open [the example form](Tests/flex30.html) locally with `Open offline page`, then enter `Web: 达成：就绪；代号=Delta；允许：核对、展开`. The button list grants permission, not a click order. This mode supports one named field, not arbitrary websites.
 
-> 打开离线网页，点击开始测试，然后点击测试内容输入框，输入“FollowMe 030”，然后点击检查结果，然后等待出现“通过”
+## Install
 
-Use “关闭离线网页” to close the session. Use only trusted pages. Inference is local by default. The browser restricts network requests and disables usage statistics and CrUX, not an OS-level network sandbox. Optional external queries require per-query approval. Other apps may still connect. Supervise execution; avoid credentials, payments, deletions and sensitive messages.
+1. **Apple Silicon · macOS 27.3 or newer.** Quit FollowMe, unzip the release asset and move the app to Applications. For upgrades, replace the previous app at the same path. This is an **Apple Development** build, not notarized. Gatekeeper may block it on other Macs. You can review the source and build locally.
+2. Start [Ollama](https://ollama.com/) on `127.0.0.1:11434`. Models are not bundled. Download them once while online:
 
-## Historical replay (0.5.0 Fix 2, not a 2.1 test)
+   ```sh
+   ollama pull qwen3.5:4b
+   ollama pull frozenlab/qwen3-asr:0.6b  # optional for voice
+   ```
 
-Five synthesized clips, one trial each. Both gates scored 5/5 at normal volume. At 1/16 amplitude the previous gate scored 0/5 and the new gate 5/5, counting missed triggers as failures. Median onset at normal volume: 150 → 100 ms; full processing and transcription: 108 → 116 ms. These are not live microphone results. Far-field speech, real noise and live interruptions need further testing.
+3. In **System Settings → Privacy & Security**, enable Accessibility and Screen & System Audio Recording. Microphone access is only needed for voice. Restart if requested. Type `Check setup` to check dependencies.
+4. For local web tasks, install Google Chrome. The ZIP includes Node.js 22.23.5 and Chrome DevTools MCP 1.17.0.
+
+## Privacy and limits
+
+- Model inference stays local. The external search tool defaults to off and asks before each permitted query. This is **not** a system firewall.
+- A normal browser window uses Accessibility and visual checks. Searching a live website sends your query to that site. Local HTML tasks use a separate Chrome profile with network restrictions. Open only trusted files.
+- `Clear session` resets task context. `Clear experience` removes learned hints. Saved skills are separate. Keep control of payments, credentials, destructive actions and sensitive messages.
+- [Test notes](docs/verification.md) separate real-site checks, offline fixtures and synthetic frame benchmarks.
 
 ## Build from source
 
-Use Xcode command line tools and the official Node.js 22.23.5 arm64 distribution including LICENSE. Initial dependency setup requires internet. Release users can skip this.
+Install Xcode Command Line Tools and the official arm64 Node.js 22.23.5 distribution with its LICENSE. Dependency setup requires a connection. Use a separate checkout, not your installed app.
 
 ```sh
 ./prepare-runtime.sh
-# Local builds use ad hoc signing unless FOLLOWME_SIGN_ID is set to your certificate fingerprint.
 ./build.sh
-zsh Tests/Comparison/check.sh
-zsh Tests/prepare.sh
-zsh Tests/voicebench.sh
+swiftc Sources/Language.swift Tests/Language30.swift -o /tmp/followme-language
+/tmp/followme-language -AppleLanguages '(en)'
+/tmp/followme-language -AppleLanguages '(zh-Hans)'
 ```
 
-Replay requires Tingting and Samantha system voices. Optional `zsh Tests/live.sh` opens isolated Chrome and switches real apps. Save your work first.
+Local builds use ad hoc signing unless you set `FOLLOWME_SIGN_ID` to your own signing identity. Changing signatures can require reauthorization. The repository app directory is a build template, not the signed download.

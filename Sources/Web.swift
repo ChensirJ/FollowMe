@@ -101,6 +101,7 @@ extension Desk{
  }
  func webSteps(_ goal:String)async throws{
   guard let w=webSession else{throw problem("没有网页")}
+  if goal.hasPrefix("达成："){try await achieve(goal,w);return}
   let parts=Locator.clauses(goal)
   for (i,s) in parts.enumerated(){
    try Task.checkCancellation()
@@ -110,12 +111,13 @@ extension Desk{
     guard !expected.isEmpty else{throw fail("请指定要等待的文字")}
     journey.checkpoint=(w,w.url,parts[i...].joined(separator:"，"))
     let limit=ProcessInfo.processInfo.systemUptime+5
+    if i==0{try await w.refresh()}
     while true{
      try Task.checkCancellation()
-     try await w.refresh()
      if w.nodes.contains(where:{["StaticText","heading","status"].contains($0.role) && $0.label==expected}){break}
      guard ProcessInfo.processInfo.systemUptime<limit else{throw fail("未看到指定结果，后续操作已停止")}
-     try await Task.sleep(nanoseconds:180000000)
+     try await Task.sleep(nanoseconds:120000000)
+     try await w.refresh()
     }
     try Task.checkCancellation()
     journey.checkpoint=nil
@@ -141,7 +143,7 @@ extension Desk{
      }
      guard ProcessInfo.processInfo.systemUptime<limit else{throw fail("控件未就绪，未点击："+label)}
      retry+=1;status="等待控件可用 · "+String(retry)
-     try await Task.sleep(nanoseconds:UInt64(min(5,retry)*60000000))
+     try await Task.sleep(nanoseconds:UInt64(min(4,retry)*40000000))
      try await w.refresh()
     }
    }else if s.hasPrefix("输入“"),s.hasSuffix("”"){
