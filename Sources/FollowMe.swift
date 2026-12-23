@@ -282,7 +282,14 @@ enum Local {
    if goal.hasPrefix("联网搜索"){status=try await web(String(goal.dropFirst(4)).trimmingCharacters(in:.whitespaces));return}
    status=try await tools("查本机应用用 search_local，查公共知识用 search_web。"+goal,nil,goal,onlySearch:true).value;return
   }
-  if try await routeWeb(goal){return}
+  let pageSearch=goal.hasPrefix("页面搜索：")
+  if pageSearch{
+   let spec=String(goal.dropFirst(5)).components(separatedBy:"；按钮：")
+   guard spec.count==2,spec.allSatisfy({!$0.isEmpty && $0.count<=100 && $0.rangeOfCharacter(from:.controlCharacters)==nil && !$0.contains(where:{"“”「」\"；，".contains($0)})}),
+         !Locator.sensitive(spec[1]),!Locator.sensitive(spec[0]) else{throw fail("目标含歧义或敏感操作")}
+   goal="点击搜索框，然后输入“"+spec[0]+"”，然后点击"+spec[1]
+   guard Locator.clauses(goal).count==3 else{throw fail("目标含歧义或敏感操作")}
+  }else if try await routeWeb(goal){return}
   var feed=Feed();defer{feed.close()}
   var app=target
   if let r=goal.range(of:"^(?:请|帮我|先|请先|请帮我|仅|只)?(?:打开|切换到|启动应用|启动|open )",options:.regularExpression){
@@ -294,12 +301,12 @@ enum Local {
    goal=String(suffix.dropFirst(name.count)).trimmingCharacters(in:CharacterSet(charactersIn:" ，,。；;"))
    if goal.hasPrefix("然后"){goal=String(goal.dropFirst(2))}
   }
-  let hadLaunch=goal != request.trimmingCharacters(in:.whitespacesAndNewlines)
+  let hadLaunch = !pageSearch && goal != request.trimmingCharacters(in:.whitespacesAndNewlines)
   var queue=Locator.clauses(goal)
   let chained=queue.count>1
   goal=queue.removeFirst()
   var readonly=Locator.readOnly(goal)
-  var pageLock:AXUIElement?
+  var pageLock:AXUIElement?,searchField:AXUIElement?
   var advance=false,focused:AXUIElement?
   var completed=hadLaunch ? 1:0,executed=0
   var checkSearch=false,query=""
@@ -383,7 +390,10 @@ enum Local {
     }
     if matches.count==1{direct=matches[0]}
    }
-   if direct==nil,Locator.target(goal)=="搜索框",let field=pageField(nodes,queue,box){
+   if pageSearch && Locator.target(goal)=="搜索框"{
+    guard let field=pageField(nodes,queue,box) else{throw fail("非搜索输入框，停止")}
+    direct=field
+   }else if direct==nil,Locator.target(goal)=="搜索框",let field=pageField(nodes,queue,box){
     direct=field
    }
    if direct==nil,let wanted=Locator.target(goal),!cachedWords.contains(where:{Locator.norm($0.text)==wanted}){
@@ -470,6 +480,14 @@ enum Local {
      Capabilities.learn(context,role,label)
      focused=node;pageLock=document(node)
      checkSearch=pageLock != nil && Locator.target(goal)=="搜索框";query=""
+     if checkSearch,let page=pageLock{
+      searchField=node
+      for _ in 0..<35{
+       if attr(page,"AXLoaded") as? Bool != false && attr(page,"AXBusy") as? Bool != true{break}
+       try await Task.sleep(nanoseconds:100000000)
+      }
+      guard attr(page,"AXLoaded") as? Bool != false,attr(page,"AXBusy") as? Bool != true else{throw fail("网页会话不可用")}
+     }
      clicked.insert(key)
      if direct != nil {status="已核实输入焦点";if !chained{return};advance=true}
     }else{
@@ -482,7 +500,17 @@ enum Local {
      try Task.checkCancellation()
      guard same(a,ax,window,box),position==Locator.box(frame(node),box),title(node)==label else{throw fail("操作前目标已改变")}
      var polls=0
-     guard AXUIElementPerformAction(node,"AXPress" as CFString) == .success else{
+     if pageSearch{
+      guard checkSearch,!query.isEmpty,direct != nil,let field=attr(ax,"AXFocusedUIElement"),
+            let expected=searchField,CFEqual(field,expected),read(expected,"AXValue")==query,
+            let doc=document(expected),let locked=pageLock,CFEqual(doc,locked),
+            let down=CGEvent(keyboardEventSource:nil,virtualKey:36,keyDown:true),
+            let up=CGEvent(keyboardEventSource:nil,virtualKey:36,keyDown:false),
+            same(a,ax,window,box) else{throw fail("页面或输入内容已变化")}
+      try Task.checkCancellation()
+      for event in [down,up]{event.flags=[];event.postToPid(a.processIdentifier)}
+
+     }else if AXUIElementPerformAction(node,"AXPress" as CFString) != .success{
       errors+=1;cachedKey="";past.append("控件不支持点击，换路径");continue
      }
      clicked.insert(key);pageLock=nil
@@ -498,22 +526,20 @@ enum Local {
       }
       return feed.q.sync{feed.revision != rev}
      })
-     guard changed else{throw fail("未观察到点击效果，避免重复执行")}
+     guard changed || (checkSearch && !query.isEmpty) else{throw fail("未观察到点击效果，避免重复执行")}
      if checkSearch && !query.isEmpty{
       checkSearch=false
       var verified=false
-      for _ in 0..<32{
+      let deadline=ProcessInfo.processInfo.systemUptime+9
+      while ProcessInfo.processInfo.systemUptime<deadline{
        try Task.checkCancellation()
        guard same(a,ax,window,box) else{throw fail("搜索窗口改变，未重复操作")}
        let current=read(window,"AXTitle")
-       if current != beforeTitle && Locator.norm(current).contains(Locator.norm(query)){
-        let links=elements(window).filter{read($0,"AXRole")=="AXLink" && document($0) != nil}
-        let token=String(Locator.norm(query).suffix(3))
-        if links.contains(where:{Locator.norm(title($0)).contains(token)}){
-         verified=true;break
-        }
+       if current != beforeTitle && Locator.norm(current).contains(Locator.norm(query)),
+          resultLinks(window,query)>0, same(a,ax,window,box),read(window,"AXTitle")==current{
+        verified=true;break
        }
-       try await Task.sleep(nanoseconds:150000000)
+       try await Task.sleep(nanoseconds:180000000)
       }
       guard verified else{throw fail("未核实结果页标题和链接，不重复搜索")}
       status="已核实结果页标题及相关链接";query="";advance=true;continue
@@ -555,7 +581,11 @@ enum Local {
      let value=self.read(node,"AXValue")
      return (whole || isSearch) ? value==m.value : value != saved && value.contains(m.value) && value.utf16.count==saved.utf16.count+m.value.utf16.count
     }) else{throw fail("文本回读未确认，已停止且不重复输入")}
-    if checkSearch{query=m.value}
+    if checkSearch{
+     try await Task.sleep(nanoseconds:250000000)
+     guard same(a,ax,window,box),self.read(node,"AXValue")==m.value else{throw fail("页面或输入内容已变化")}
+     query=m.value
+    }
     if chained{focused=nil;status="已回读输入";advance=true}
     if isSearch && !goal.contains("然后") {status="已验证搜索框："+m.value;return}
    case "up","down":

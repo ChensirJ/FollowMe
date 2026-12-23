@@ -2,7 +2,7 @@
 <h1 align="center">FollowMe</h1>
 <p align="center">Control your Mac by voice or text from one floating panel.</p>
 <p align="center"><strong>English</strong> · <a href="README.zh-CN.md">简体中文</a></p>
-<p align="center"><a href="https://github.com/ChensirJ/FollowMe/releases/download/v3.0.0/FollowMe-3.0.0-build26-arm64.zip"><strong>Download v3.0.0 for Apple Silicon</strong></a> · <a href="https://github.com/ChensirJ/FollowMe/releases/tag/v3.0.0">Release notes &amp; SHA-256</a></p>
+<p align="center"><a href="https://github.com/ChensirJ/FollowMe/releases/download/v3.0.0-build27/FollowMe-3.0.0-build27-arm64.zip"><strong>Download v3.0.0 · Build 27 for Apple Silicon</strong></a> · <a href="https://github.com/ChensirJ/FollowMe/releases/tag/v3.0.0-build27">Release notes &amp; SHA-256</a></p>
 
 <p align="center"><img src="docs/en.png" width="422" alt="FollowMe floating panel in English"></p>
 
@@ -18,7 +18,18 @@ FollowMe is a native Swift assistant for macOS. It runs models locally through O
 | `Previous app` · `Recent apps` · `Repeat` | Recalls verified app switches, not keystrokes or form submissions. |
 | `Observe changes` | Samples the active window for five seconds and reports full and partial OCR passes. |
 
-The interface follows the macOS language at launch: Simplified Chinese for Chinese preferences, English otherwise. Common commands work in either language. Use exact installed app names and visible control labels. Some advanced commands still use Chinese syntax.
+The interface follows the macOS language at launch: Simplified Chinese for Chinese preferences, English otherwise. Common commands work in either language. Use exact installed app names and visible control labels. [See the full bilingual command guide](Advanced-Commands.md).
+
+## Build 27 · Advanced commands
+
+| Task | Example |
+| --- | --- |
+| Preview a sequence | `Plan: open in order: Clock, Chess, Calculator` |
+| Choose an app and read its name | `Auto: basic arithmetic; Read only: app name` |
+| Reuse a verified sequence | `Save skill: Morning`, then `Run skill: Morning` |
+| Search an open website | `Page search: Mac keyboard shortcuts; Button: 百度一下` |
+
+**Page search** uses the active browser tab. Keep the button label in the site's language. FollowMe checks the search field and focus, presses Return once, then checks the title and related links. This sends the query to the site. It is separate from offline forms and the optional external search tool.
 
 ## Architecture
 
@@ -42,7 +53,7 @@ flowchart TD
   Verify -->|Ambiguous or unsafe| Stop["Stop and ask the user"]
 ```
 
-**What changed in 3.0:** FollowMe combines changes across frames before running OCR, checks app identity before reusing a selection, and can wait for a local form to reveal its next control. For a constrained goal, open [the example form](Tests/flex30.html) locally with `Open offline page`, then enter `Web: 达成：就绪；代号=Delta；允许：核对、展开`. The button list grants permission, not a click order. This mode supports one named field, not arbitrary websites.
+**What changed in 3.0:** FollowMe combines changes across frames before running OCR, checks app identity before reusing a selection, and can wait for a local form to reveal its next control. For a constrained goal, open [the example form](Tests/flex27.html) locally with `Open offline page`, then enter `Web: Achieve: Ready; Code=Delta; Allow: Verify, Expand`. The button list grants permission, not a click order. This mode supports one named field, not arbitrary websites.
 
 ## Install
 
@@ -71,9 +82,12 @@ Install Xcode Command Line Tools and the official arm64 Node.js 22.23.5 distribu
 ```sh
 ./prepare-runtime.sh
 ./build.sh
-swiftc Sources/Language.swift Tests/Language30.swift -o /tmp/followme-language
-/tmp/followme-language -AppleLanguages '(en)'
-/tmp/followme-language -AppleLanguages '(zh-Hans)'
+testdir=$(mktemp -d)
+for suite in Language30 Language27; do
+  swiftc Sources/Language.swift Sources/Advanced.swift "Tests/$suite.swift" -o "$testdir/$suite"
+  "$testdir/$suite" -AppleLanguages '(en)'
+  "$testdir/$suite" -AppleLanguages '(zh-Hans)'
+done
 ```
 
 Local builds use ad hoc signing unless you set `FOLLOWME_SIGN_ID` to your own signing identity. Changing signatures can require reauthorization. The repository app directory is a build template, not the signed download.

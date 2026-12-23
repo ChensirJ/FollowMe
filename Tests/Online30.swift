@@ -3,10 +3,8 @@ extension Desk{
  func online30()async{
   do{
    guard ProcessInfo.processInfo.environment["BAIDU_TEST"]=="1",let url=ws.urlForApplication(withBundleIdentifier:"com.google.Chrome") else{exit(2)}
-   let a:NSRunningApplication
-   if let existing=ws.runningApplications.first(where:{$0.bundleURL==url}),let win=attr(AXUIElementCreateApplication(existing.processIdentifier),"AXFocusedWindow"),read(win as! AXUIElement,"AXTitle").hasPrefix("百度一下"){
-    existing.activate(options:[]);a=existing
-   }else{a=try await ws.open([URL(string:"https://www.baidu.com/")!],withApplicationAt:url,configuration:NSWorkspace.OpenConfiguration())}
+   let a=try await ws.open([URL(string:"https://www.baidu.com/")!],withApplicationAt:url,configuration:NSWorkspace.OpenConfiguration())
+   try await Task.sleep(nanoseconds:1800000000)
    target=a
    let ax=AXUIElementCreateApplication(a.processIdentifier)
    for _ in 0..<60{
@@ -18,21 +16,34 @@ extension Desk{
     let field=nodes.filter{["AXTextField","AXTextArea","AXComboBox"].contains(read($0,"AXRole"))}
     let buttons=nodes.filter{title($0).contains("百度一下") && read($0,"AXRole")=="AXButton"}
     print("page",nodes.count,"fields",field.count,"button",buttons.count)
-    if buttons.isEmpty{continue}
+    if buttons.isEmpty || !field.contains(where:{read($0,"AXValue").isEmpty && document($0) != nil}){continue}
+    let query=Language.chinese ? "苹果电脑截图快捷键":"Mac keyboard shortcuts"
     let start=ProcessInfo.processInfo.systemUptime
-    try await runGoal("点击搜索框，然后输入“苹果电脑截图快捷键”，然后点击百度一下")
-    print("drive",status,Int((ProcessInfo.processInfo.systemUptime-start)*1000))
+    try await runGoal(Language.chinese ? "页面搜索："+query+"；按钮：百度一下":"Page search: "+query+"; Button: 百度一下")
+    print("drive",Language.text(status),Int((ProcessInfo.processInfo.systemUptime-start)*1000))
     for _ in 0..<40{
      try await Task.sleep(nanoseconds:250000000)
      guard ws.frontmostApplication==a,let now=attr(ax,"AXFocusedWindow"),CFEqual(now,win) else{break}
-     if read(win,"AXTitle").contains("苹果电脑截图快捷键") && read(win,"AXTitle").contains("百度"){
-      let count=elements(win).filter{read($0,"AXRole")=="AXLink" && title($0).contains("快捷键")}.count;if count>0{print("result title true",count);exit(0)}
+     if Locator.norm(read(win,"AXTitle")).contains(Locator.norm(query)) && read(win,"AXTitle").contains("百度"){
+      let count=resultLinks(win,query);if count>0{print("result title true",count);exit(0)}
      }
     }
     print("result unverified");exit(1)
    }
    print("no verified homepage")
-  }catch{print("error",error.localizedDescription,status,history.map{$0.prefix(5)})}
+  }catch{
+   print("error",Language.text(error.localizedDescription))
+   if let a=target,let raw=attr(AXUIElementCreateApplication(a.processIdentifier),"AXFocusedWindow"){
+    let win=raw as! AXUIElement
+    let t=read(win,"AXTitle")
+    if t.contains("百度"){
+     print("title",t.prefix(60))
+     if let area=elements(win).compactMap({document($0)}).first{
+      print("path",(attr(area,"AXURL") as? URL)?.path ?? "-")
+     }
+    }
+   }
+  }
   exit(1)
  }
 }

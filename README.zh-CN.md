@@ -2,7 +2,7 @@
 <h1 align="center">FollowMe</h1>
 <p align="center">在一个悬浮窗里，用语音或文字控制 Mac。</p>
 <p align="center"><a href="README.md">English</a> · <strong>简体中文</strong></p>
-<p align="center"><a href="https://github.com/ChensirJ/FollowMe/releases/download/v3.0.0/FollowMe-3.0.0-build26-arm64.zip"><strong>下载 v3.0.0 · Apple Silicon</strong></a> · <a href="https://github.com/ChensirJ/FollowMe/releases/tag/v3.0.0">更新说明与 SHA-256</a></p>
+<p align="center"><a href="https://github.com/ChensirJ/FollowMe/releases/download/v3.0.0-build27/FollowMe-3.0.0-build27-arm64.zip"><strong>下载 v3.0.0 · Build 27 · Apple Silicon</strong></a> · <a href="https://github.com/ChensirJ/FollowMe/releases/tag/v3.0.0-build27">更新说明与 SHA-256</a></p>
 
 <p align="center"><img src="docs/zh-Hans.png" width="422" alt="FollowMe 中文悬浮窗"></p>
 
@@ -18,7 +18,18 @@ FollowMe 是原生 Swift 编写的 macOS 助手。它通过本机 Ollama 推理�
 | 上一个应用、刚才那个、再来一次 | 只恢复已核实的应用切换，不重放输入或提交。 |
 | 观察变化 | 观察当前窗口五秒，报告全图和局部 OCR 次数。 |
 
-启动时跟随 macOS 的语言偏好，中文环境显示简体中文，其他语言默认英文。常用指令可以中英文混用，如 `Open Calculator, then open Dictionary`。应用名称与控件标签应以本机实际显示为准。部分高级指令仍使用中文语法。
+启动时跟随 macOS 的语言偏好，中文环境显示简体中文，其他语言默认英文。常用指令可以中英文混用，如 `Open Calculator, then open Dictionary`。应用名称与控件标签应以本机实际显示为准。[查看完整中英文指令对照表](Advanced-Commands.md)。
+
+## Build 27 · 双语高级指令
+
+| 任务 | 示例 |
+| --- | --- |
+| 预览跨应用顺序 | `规划：依次打开 时钟、国际象棋、计算器` |
+| 按用途选应用并回读名称 | `自主：基础算术；只读应用名称` |
+| 保存和复用已核实的切换顺序 | `记为技能Morning`，再输入 `运行技能Morning` |
+| 在当前网页搜索 | `页面搜索：苹果电脑截图快捷键；按钮：百度一下` |
+
+**页面搜索**使用当前浏览器标签页，按钮名按网页原文填写。FollowMe 核对搜索框、焦点和输入内容后按一次回车，再检查新标题和相关链接。搜索词会发送给网站，此功能与离线表单、内置联网搜索工具相互独立。
 
 ## 架构图
 
@@ -75,9 +86,12 @@ flowchart TD
 ```sh
 ./prepare-runtime.sh
 ./build.sh
-swiftc Sources/Language.swift Tests/Language30.swift -o /tmp/followme-language
-/tmp/followme-language -AppleLanguages '(en)'
-/tmp/followme-language -AppleLanguages '(zh-Hans)'
+testdir=$(mktemp -d)
+for suite in Language30 Language27; do
+  swiftc Sources/Language.swift Sources/Advanced.swift "Tests/$suite.swift" -o "$testdir/$suite"
+  "$testdir/$suite" -AppleLanguages '(en)'
+  "$testdir/$suite" -AppleLanguages '(zh-Hans)'
+done
 ```
 
 源码构建默认临时签名；可设置 `FOLLOWME_SIGN_ID` 使用自己的签名身份。签名变化可能触发重新授权。仓库中的 app 目录是构建模板，请从 Release 获取签名包。

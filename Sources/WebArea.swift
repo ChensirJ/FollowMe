@@ -28,3 +28,31 @@ extension Desk{
   return i
  }
 }
+
+extension Desk{
+ // Search verification is separate from the 72 actionable-control budget.
+ // Skip the browser toolbar and tabs. Read full labels only inside page content.
+ func resultLinks(_ win:AXUIElement,_ query:String)->Int{
+  let q=Locator.norm(query)
+  let terms=q.split(separator:" ").map(String.init).filter{$0.count>=4}
+  let tokens=q.allSatisfy{$0.isASCII} ? (terms.isEmpty ? [q]:terms):[String(q.suffix(3))]
+  guard !q.isEmpty else{return 0}
+  var stack=[(win,false)],visited=0,found=0
+  while let (node,inside)=stack.popLast(),visited<1100,found<10{
+   if Task.isCancelled{break}
+   visited+=1
+   let role=read(node,"AXRole")
+   if ["AXToolbar","AXTabGroup","AXMenuBar","AXTextField","AXTextArea"].contains(role){continue}
+   let content=inside || role=="AXWebArea"
+   if content && role=="AXLink"{
+    let caption=Locator.norm(read(node,"AXTitle")+" "+read(node,"AXDescription"))
+    if tokens.contains(where:caption.contains){found+=1}
+    continue
+   }
+   if let children=attr(node,"AXChildren") as? [AXUIElement]{
+    stack.append(contentsOf:children.prefix(150).reversed().map{($0,content)})
+   }
+  }
+  return found
+ }
+}

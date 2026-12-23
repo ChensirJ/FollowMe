@@ -39,6 +39,11 @@ extension Desk {
  }
  func prepared(_ text:String)async throws->Routine{
   if let names=orderedNames(text){journey.model="本机顺序解析";return try appRoutine(names)}
+  let parts=Locator.clauses(text)
+  if !parts.isEmpty,parts.allSatisfy({$0.hasPrefix("打开") && !$0.hasPrefix("打开离线网页")}){
+   let names=parts.map{Language.trim(String($0.dropFirst(2)))}
+   if names.allSatisfy({catalog[$0] != nil}){return try appRoutine(names)}
+  }
   let mentions=catalog.keys.filter{!$0.isEmpty && text.localizedCaseInsensitiveContains($0)}.sorted()
   guard !mentions.isEmpty,mentions.count<=32 else{throw fail("请明确写出本机应用名")}
   let prompt="只从候选应用中选出用户明确要求打开的应用，按任务顺序输出 JSON 对象，apps 是应用原名字符串数组。不要添加应用。不能确定则返回空数组。候选："+mentions.joined(separator:"、")+"。任务："+text

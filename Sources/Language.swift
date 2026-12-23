@@ -8,14 +8,15 @@ enum Language {
   "Check setup":"本机检查","Clear session":"清除本次记录","Close offline page":"关闭离线网页","Open offline page":"打开离线网页",
   "Previous app":"上一个应用","Last app":"刚才那个","Recent apps":"刚才的应用","Repeat":"再来一次",
   "Remember choice":"记住选择","Clear experience":"清除经验","Observe changes":"观察变化","Show plan":"查看计划","Offline only":"严格离线",
-  "Window title":"只读窗口标题","Stop":"停止"
+  "Task history":"任务记录","App name":"只读应用名称","Scroll down":"向下滚动","Scroll up":"向上滚动","Window title":"只读窗口标题","Stop":"停止"
  ]
  static func command(_ raw:String)->String{
   let s=raw.trimmingCharacters(in:.whitespacesAndNewlines)
   if let v=commands.first(where:{$0.key.caseInsensitiveCompare(s) == .orderedSame}){return v.value}
-  for (en,zh) in [("auto:","自主："),("goal:","目标："),("learn app:","学习应用："),("plan:","规划："),("web:","网页："),("run skill:","运行技能"),("save skill:","记为技能"),("local search:","本地搜索"),("describe ","描述")] where s.lowercased().hasPrefix(en){
+  if let resolved=advanced(s){return resolved}
+  for (en,zh) in [("goal:","目标："),("learn app:","学习应用："),("run skill:","运行技能"),("save skill:","记为技能"),("local search:","本地搜索"),("describe ","描述")] where s.lowercased().hasPrefix(en){
    let value=String(s.dropFirst(en.count)).trimmingCharacters(in:.whitespaces)
-   return zh+((en=="web:" || en=="plan:") ? sequence(value):value)
+   return zh+value
   }
   return sequence(s)
  }
@@ -50,6 +51,7 @@ enum Language {
   return out.joined(separator:"，然后")
  }
  static let labels=[
+  "本机应用无匹配":"No matching app","当前窗口没有可读标题":"No readable window title","已核实输入焦点 · ":"Focus confirmed · ",
   "MCP 已退出":"MCP exited",
   "MCP 无响应":"MCP timed out",
   "不可用：":"Unavailable: ",
@@ -101,7 +103,7 @@ enum Language {
   "查询失败":"Query failed",
   "查询词必须来自用户原话":"Use your original query terms",
   "标签与指令不符":"Label does not match request",
-  "格式：达成：结果；字段=值；允许：按钮甲、按钮乙":"Use 达成：result；field=value；允许：A、B",
+  "格式：达成：结果；字段=值；允许：按钮甲、按钮乙":"Use Web: Achieve: result; field=value; Allow: A, B",
   "检测到同名控件，未按旧经验点击":"Duplicate control · Saved hint ignored",
   "模型：":"Model: ",
   "没有可安全恢复的等待步骤":"No safe point to resume",
@@ -164,6 +166,10 @@ enum Language {
  ]
  static func text(_ s:String)->String{
   guard !chinese else{return s}
+  if s.hasPrefix("系统回读："){let item=String(s.dropFirst(5));return "Readback: "+(item=="当前窗口没有可读标题" ? "No readable window title":item)}
+  for (prefix,label) in [("网页已核实：","Page verified: "),("已核实：","Verified: "),("模型回复：","Reply: "),("已保存：","Saved: "),("已删除：","Deleted: "),("已聚焦 ","Focused: "),("页面变化：","Page changed: ")] where s.hasPrefix(prefix){
+   return label+String(s.dropFirst(prefix.count))
+  }
   if let literal=labels[s]{return literal}
   if let cmd=commands.first(where:{$0.value==s}){return cmd.key}
   for (prefix,label) in labels where prefix.hasSuffix("：") && s.hasPrefix(prefix){return label+String(s.dropFirst(prefix.count))}
@@ -173,6 +179,6 @@ enum Language {
   if s.contains(" 次观察 · "){return s.replacingOccurrences(of:"第 ",with:"Observation ").replacingOccurrences(of:" 次观察 · ",with:" · ")}
   var output=s
   for (a,b) in [(" · 输入执行计划"," · Type Run plan"),("已核实 ","Verified: "),(" 步 · "," steps · "),(" 步，末步："," steps · "),("已执行 ","Completed "),("已观察 ","Profiles: "),(" 个应用版本",""),(" 个控件"," controls"),(" 类 / "," roles / "),("已复核 · ","Rechecked · "),("已学习 · ","Learned · "),("仅视觉可读 · ","Vision only · "),(" 个片段"," fragments"),("切换到 ","Opening "),("已打开 ","Opened "),("，控件未核实"," · Controls unverified"),("未找到应用：","App not found: "),("已验证前台：","Active: "),("已核实：","Verified: "),("已保存：","Saved: "),("已删除：","Deleted: "),("系统回读：","Readback: "),("等待控件可用 · ","Waiting for control · "),("等待画面更新 · ","Waiting for changes · "),("已聚焦 ","Focused: "),("页面变化：","Page changed: "),("网页已核实：","Verified page: "),("定位 · ","Locating · "),("重新定位 · ","Retry · "),("画面 ","Frames "),(" · 全图 "," · Full "),(" · 局部 "," · Partial "),("观察中 · ","Observing · "),(" 个文字片段"," text blocks"),("模型回复：","Reply: "),("暂停：","Paused: "),("待检查：","Check: "),("辅助功能","Accessibility"),("屏幕录制","Screen Recording"),("无法唯一核实目标，未点击：","Ambiguous target: ")] where output.contains(a){output=output.replacingOccurrences(of:a,with:b)}
-  return output
+  return output.replacingOccurrences(of:" · 1 roles /",with:" · 1 role /")
  }
 }

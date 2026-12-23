@@ -1,5 +1,15 @@
 # FollowMe 3.0 · Verification notes / 实测说明
 
+## Build 27 · Advanced commands / 双语高级指令
+
+- 32 parser checks passed in each language environment (8 existing + 24 advanced). Clock, Chess and Calculator passed control discovery, app identification, ordered switching and skill replay. Tests used the application core, not microphone input.
+- In regular Chrome on Baidu, the final verified Chinese search took 1,891 ms and the English search 2,051 ms, excluding homepage load. These are individual successes after earlier verification failures, not averages or a site-wide success rate. The offline English and Chinese form tests used isolated Chrome.
+- Build 26 → 27 retained Accessibility and Screen Recording on the original Mac. No live microphone test.
+
+两个语言环境各通过 32 项解析检查。时钟、国际象棋、计算器均完成控件学习、身份回读、顺序切换和技能复用。日常 Chrome 百度搜索最终成功样本为中文 1,891 毫秒、英文 2,051 毫秒，不含加载首页。调试中出现过核验失败，不能据此推算成功率。离线双语表单使用隔离 Chrome。原机升级保留辅助功能和屏幕录制权限，未测试麦克风。
+
+## Build 26 · Interface / 界面
+
 **Build 26** is the bilingual release. Both localized panel previews were exported from the signed archive. Eight command parser cases passed under each language preference. macOS reported Accessibility and Screen Recording as granted before and after the in-place upgrade on the original Mac. This is not a guarantee for other Macs. No live microphone test.
 
 **Build 26** 为双语发行包。中英文悬浮窗均由签名包导出；两个语言环境各通过八条解析测试。原机原位升级前后辅助功能和屏幕录制均为已授权，不代表其他设备。未实测麦克风。
