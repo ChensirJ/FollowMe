@@ -22,7 +22,10 @@ struct WebNode{
   try await refresh()
  }
  func refresh() async throws{
-  snapshot=try await client.call("take_snapshot")
+  try accept(try await client.call("take_snapshot"))
+ }
+ func accept(_ data:String)throws{
+  snapshot=data
   guard snapshot.split(separator:"\n").first(where:{$0.contains(" RootWebArea ")})?.contains("url=\""+url+"\"")==true else{throw problem("页面已变化，停止")}
  }
  var nodes:[WebNode]{snapshot.split(separator:"\n").compactMap{WebNode($0)}}
@@ -35,16 +38,21 @@ struct WebNode{
   guard match.count==1,let n=match.first else{throw problem("页面上没有唯一可操作的："+label)}
   let input=["textbox","searchbox"].contains(n.role)
   let before=nodes.map{String($0.line.drop(while:{$0 != " "}).trimmingCharacters(in:.whitespaces).split(separator:" ",maxSplits:1).last ?? "")}
+  let result:String
   if typing{
    guard input,n.line.contains("focused"),!n.line.contains("value=\""),!value.isEmpty,!value.contains("\""),!value.contains(where:{$0.isNewline}) else{throw problem("仅可输入已聚焦的空文本框")}
-   _=try await client.call("fill",["uid":n.id,"value":value])
+   result=try await client.call("fill",["uid":n.id,"value":value])
   }else{
-   _=try await client.call("click",["uid":n.id])
+   result=try await client.call("click",["uid":n.id])
   }
   field=""
-  for i in 0..<5{
-   if i>0{try await Task.sleep(nanoseconds:100000000)}
-   try await refresh()
+  for i in 0..<9{
+   try Task.checkCancellation()
+   if i==0 && result.contains(" RootWebArea "){try accept(result)}
+   else{
+    if i>0{try await Task.sleep(nanoseconds:UInt64(min(i,4)*55000000))}
+    try await refresh()
+   }
    let current=nodes.filter{$0.label==n.label && $0.role==n.role}
    if typing{
     if current.count==1,current[0].line.contains("value=\""+value+"\""){return "输入已回读"}
@@ -66,7 +74,7 @@ extension Desk{
    if goal.hasPrefix("file:///"),let u=URL(string:String(parts[0])),u.host==nil || u.host==""{file=u}
    else{
     let panel=NSOpenPanel();panel.allowedContentTypes=[.html]
-    guard panel.runModal() == .OK,let u=panel.url else{throw CancellationError()}
+    let selected=panel.runModal();if busy{observeClicks()};guard selected == .OK,let u=panel.url else{throw CancellationError()}
     file=u
    }
    if webSession==nil{
@@ -74,14 +82,20 @@ extension Desk{
     try await w.client.start(Bundle.main.resourceURL!.appendingPathComponent("Runtime"))
     webSession=w
    }
-   try await webSession!.load(file)
+   guard let current=webSession else{throw fail("网页会话不可用")}
+   do{try await current.load(file)}catch{
+    if webSession===current{webSession=nil}
+    await current.client.close()
+    throw error
+   }
    if let front=ws.frontmostApplication,front.bundleIdentifier=="com.google.Chrome"{webSession?.owner=front.processIdentifier}
    status="MCP · 网页就绪"
    if parts.count>1{try await webSteps(String(parts[1]))}
    return true
   }
+  if goal.hasPrefix("网页：") && webSession==nil{throw fail("网页会话未就绪，请先打开离线网页")}
   if webSession != nil && (goal.hasPrefix("网页：") || (target?.processIdentifier==webSession?.owner && webSession?.owner != nil && !goal.hasPrefix("打开"))){
-   try await webSteps(goal.replacingOccurrences(of:"网页：",with:""));return true
+   try await webSteps(goal.hasPrefix("网页：") ? String(goal.dropFirst(3)):goal);return true
   }
   return false
  }
@@ -90,13 +104,46 @@ extension Desk{
   let parts=Locator.clauses(goal)
   for (i,s) in parts.enumerated(){
    try Task.checkCancellation()
+   recordStep("MCP",i+1,parts.count)
+   if s.hasPrefix("等待出现“"),s.hasSuffix("”"){
+    let expected=String(s.dropFirst(5).dropLast())
+    guard !expected.isEmpty else{throw fail("请指定要等待的文字")}
+    journey.checkpoint=(w,w.url,parts[i...].joined(separator:"，"))
+    let limit=ProcessInfo.processInfo.systemUptime+5
+    while true{
+     try Task.checkCancellation()
+     try await w.refresh()
+     if w.nodes.contains(where:{["StaticText","heading","status"].contains($0.role) && $0.label==expected}){break}
+     guard ProcessInfo.processInfo.systemUptime<limit else{throw fail("未看到指定结果，后续操作已停止")}
+     try await Task.sleep(nanoseconds:180000000)
+    }
+    try Task.checkCancellation()
+    journey.checkpoint=nil
+    status="已核实："+expected
+    continue
+   }
    if s.hasPrefix("打开"){
-    try await drive(parts[i...].joined(separator:"，"));return
+    try await runGoal(parts[i...].joined(separator:"，"));return
    }
    try await w.refresh()
    if let label=Locator.target(s){
-    let exact=w.nodes.contains{Locator.norm($0.label)==label}
-    status=try await w.act("click",!exact && label.hasSuffix("输入框") ? String(label.dropLast(3)):label)
+    let limit=ProcessInfo.processInfo.systemUptime+3
+    var retry=0
+    while true{
+     try Task.checkCancellation()
+     let matches=w.nodes.filter{n in
+      ["button","textbox","searchbox","tab","checkbox","radio"].contains(n.role) &&
+      (Locator.norm(n.label)==label || (["textbox","searchbox"].contains(n.role) && Locator.norm(n.label)+"输入框"==label))
+     }
+     guard matches.count<=1 else{throw fail("同名控件，未点击："+label)}
+     if let n=matches.first,!n.line.contains(" disabled"){
+      status=try await w.act("click",n.label);break
+     }
+     guard ProcessInfo.processInfo.systemUptime<limit else{throw fail("控件未就绪，未点击："+label)}
+     retry+=1;status="等待控件可用 · "+String(retry)
+     try await Task.sleep(nanoseconds:UInt64(min(5,retry)*60000000))
+     try await w.refresh()
+    }
    }else if s.hasPrefix("输入“"),s.hasSuffix("”"){
     status=try await w.act("type",String(s.dropFirst(3).dropLast()))
    }else{

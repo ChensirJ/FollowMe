@@ -10,8 +10,8 @@ ditto Runtime "$a/Contents/Resources/Runtime"
 swiftc -O -parse-as-library -swift-version 5 Sources/*.swift -o "$a/Contents/MacOS/FollowMe"
 plutil -lint "$a/Contents/Info.plist"
 xattr -cr "$a"
-codesign --force --sign - "$a"
+codesign --force --sign "${FOLLOWME_SIGN_ID:--}" "$a"
 codesign --verify --strict "$a"
 ditto --noextattr "$a" FollowMe.app
 codesign --verify FollowMe.app
-ditto -c -k --norsrc --noextattr --keepParent "$a" FollowMe-v0.5.0-fix2-arm64.zip
+ditto -c -k --norsrc --noextattr --keepParent "$a" FollowMe-2.1.0-local-arm64.zip

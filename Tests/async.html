@@ -1,0 +1,5 @@
+<!doctype html><meta charset=utf-8><title>Local delayed task</title>
+<button onclick="this.disabled=true;setTimeout(()=>document.querySelector('output').textContent='就绪',2200)">启动计时</button>
+<output></output>
+<button hidden onclick="this.textContent='完成'">下一步</button>
+<script>setTimeout(()=>document.querySelector('[hidden]').hidden=false,2650)</script>

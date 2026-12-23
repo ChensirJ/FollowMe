@@ -10,7 +10,7 @@ enum Locator {
   var parts=[String](),word="",quoted=false
   for ch in text{
    if "“”「」\"".contains(ch){quoted.toggle()}
-   if !quoted && "，；".contains(ch){
+   if !quoted && "，；;".contains(ch){
     parts.append(word);word=""
    }else{word.append(ch)}
   }
@@ -20,7 +20,7 @@ enum Locator {
    var v=parts[i].trimmingCharacters(in:.whitespaces)
    if v.hasPrefix("然后") || v.hasPrefix("最后"){v=String(v.dropFirst(2))}
    let typing=v.hasPrefix("输入“") && v.hasSuffix("”") && v.count>4
-   guard typing || v.hasPrefix("打开") || (target(v) != nil && !v.contains("并") && !v.contains("再")) else{return [text]}
+   guard typing || v.hasPrefix("等待出现“") && v.hasSuffix("”") || v.hasPrefix("打开") || (target(v) != nil && !v.contains("并") && !v.contains("再")) else{return [text]}
    parts[i]=v
   }
   return parts
@@ -105,9 +105,10 @@ extension Desk {
   }
   return false
  }
- nonisolated static func inspect(_ pic:Data,accurate:Bool) async -> [Word]{
+ nonisolated static func inspect(_ pic:Data,accurate:Bool,region:CGRect?=nil) async -> [Word]{
   await Task.detached(priority:.userInitiated){
    let req=VNRecognizeTextRequest()
+   if let region{req.regionOfInterest=region}
    req.recognitionLevel=accurate ? .accurate:.fast
    if accurate {req.recognitionLanguages=["zh-Hans","en-US"];req.usesLanguageCorrection=false}
    try? VNImageRequestHandler(data:pic).perform([req])

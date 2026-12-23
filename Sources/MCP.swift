@@ -37,13 +37,15 @@ actor MCP {
   p.environment=["HOME":NSHomeDirectory(),"PATH":"/usr/bin:/bin","TMPDIR":NSTemporaryDirectory(),"CI":"1"]
   p.standardInput=input;p.standardOutput=out
   try p.run()
-  _=try rpc("initialize",["protocolVersion":"2025-06-18","clientInfo":["name":"FollowMe","version":"0.5.0"],"capabilities":J()])
+  _=try rpc("initialize",["protocolVersion":"2025-06-18","clientInfo":["name":"FollowMe","version":"2.1.0"],"capabilities":J()])
   _=try rpc("notifications/initialized",[:],notify:true)
   names=Set((try rpc("tools/list",[:])["tools"] as? [J] ?? []).compactMap{$0["name"] as? String})
  }
  func call(_ name:String,_ args:[String:String]=[:])throws->String{
   guard names.contains(name),["navigate_page","take_snapshot","click","fill","list_pages"].contains(name) else{throw problem("不可用："+name)}
-  let res=try rpc("tools/call",["name":name,"arguments":args])
+  var options:J=args
+  if name=="click" || name=="fill"{options["includeSnapshot"]=true}
+  let res=try rpc("tools/call",["name":name,"arguments":options])
   let s=(res["content"] as? [J] ?? []).compactMap{$0["text"] as? String}.joined(separator:"\n")
   if res["isError"] as? Bool==true{throw problem(String(s.prefix(180)))}
   return s

@@ -1,8 +1,27 @@
-<plist version="1.0"><dict>
-<key>CFBundleExecutable</key><string>FollowMe</string>
-<key>CFBundleName</key><string>FollowMe</string>
-<key>CFBundleIdentifier</key><string>local.chenhao.FollowMe</string>
-<key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleVersion</key><string>11</string><key>CFBundleShortVersionString</key><string>0.5.0</string>
-<key>NSMicrophoneUsageDescription</key><string>录制语音指令，仅交给本机 Ollama 转写。</string>
-<key>CFBundleIconFile</key><string>FollowMe</string><key>CFBundleLocalizations</key><array><string>zh-Hans</string><string>en</string></array></dict></plist>
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleExecutable</key>
+	<string>FollowMe</string>
+	<key>CFBundleIconFile</key>
+	<string>FollowMe</string>
+	<key>CFBundleIdentifier</key>
+	<string>local.chenhao.FollowMe</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>zh-Hans</string>
+		<string>en</string>
+	</array>
+	<key>CFBundleName</key>
+	<string>FollowMe</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>2.1.0</string>
+	<key>CFBundleVersion</key>
+	<string>24</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>录制语音指令，仅交给本机 Ollama 转写。</string>
+</dict>
+</plist>

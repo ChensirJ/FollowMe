@@ -6,6 +6,7 @@ final class Feed:NSObject,SCStreamOutput {
  lazy var ci=CIContext(mtlDevice:device,options:[.cacheIntermediates:false])
  let q=DispatchQueue(label:"FollowMe.video",qos:.userInitiated)
  var stream:SCStream?,key=""
+ var changed=CGRect(x:0,y:0,width:1,height:1)
  var pixels=[UInt8](),revision=0,jpeg:Data?
  func ingest(_ im:CIImage){
   let r=im.extent
@@ -14,6 +15,16 @@ final class Feed:NSObject,SCStreamOutput {
   let cs=CGColorSpaceCreateDeviceRGB()
   ci.render(tiny,toBitmap:&buf,rowBytes:384,bounds:CGRect(x:0,y:0,width:96,height:54),format:.RGBA8,colorSpace:cs)
   if !pixels.isEmpty && zip(buf,pixels).lazy.filter({abs(Int($0.0)-Int($0.1))>18}).prefix(15).count<15{return}
+  if !pixels.isEmpty{
+   var x0=96,x1=0,y0=54,y1=0
+   for i in stride(from:0,to:buf.count,by:4){
+    if abs(Int(buf[i])-Int(pixels[i]))+abs(Int(buf[i+1])-Int(pixels[i+1]))+abs(Int(buf[i+2])-Int(pixels[i+2]))>15{
+     let x=(i/4)%96,y=(i/4)/96
+     x0=min(x0,x);x1=max(x1,x);y0=min(y0,y);y1=max(y1,y)
+    }
+   }
+   changed=CGRect(x:CGFloat(x0)/96,y:CGFloat(y0)/54,width:CGFloat(x1-x0+1)/96,height:CGFloat(y1-y0+1)/54).insetBy(dx:-0.10,dy:-0.10).intersection(CGRect(x:0,y:0,width:1,height:1))
+  }
   pixels=buf;revision+=1
   jpeg=ci.jpegRepresentation(of:im,colorSpace:cs,options:[:])
  }
@@ -97,9 +108,18 @@ enum Local {
 }
 @MainActor final class Desk:ObservableObject {
  @Published var input=""; @Published var status="就绪"; @Published var busy=false
+ @Published var allowSearch=false
+ @Published var stepInfo=""
+ let journey=Journey()
+ weak var capsule:NSPanel?
+ @Published var duration=""
+ @Published var completedSteps=0
+ @Published var totalSteps=0
  var webSession:WebSession?
  @Published var target:NSRunningApplication?
  var job:Task<Void,Never>?
+ var mouseWatch:Task<Void,Never>?
+ @Published var wakeCount=0
  var observer:NSObjectProtocol?
  let ws=NSWorkspace.shared
  @Published var live=false; @Published var listening=false
@@ -136,7 +156,8 @@ enum Local {
  func launch(_ name:String) async throws ->NSRunningApplication{
   try Task.checkCancellation()
   guard let url=catalog[name] else{throw fail("未找到应用："+name)}
-  if let front=ws.frontmostApplication,front.bundleURL?.standardizedFileURL==url.standardizedFileURL{return front}
+  if let front=ws.frontmostApplication,front.bundleURL?.standardizedFileURL==url.standardizedFileURL,
+     !AXIsProcessTrusted() || attr(AXUIElementCreateApplication(front.processIdentifier),"AXFocusedWindow") != nil{return front}
   let a=try await ws.openApplication(at:url,configuration:NSWorkspace.OpenConfiguration())
   try Task.checkCancellation()
   a.activate(options:[])
@@ -223,14 +244,19 @@ enum Local {
  func drive(_ request:String) async throws{
   var goal=request.trimmingCharacters(in:.whitespacesAndNewlines)
   discover()
-  if try await routeWeb(goal){return}
-  if goal=="清除经验"{Experience.clear();status="经验已清除";return}
+  try Task.checkCancellation()
+  if goal=="本机检查"{await diagnostics();return}
+  if goal=="严格离线"{allowSearch=false;status="已关闭外部搜索";return}
+  if goal=="任务记录"{status=history.isEmpty ? "暂无记录":history.suffix(5).map{String($0.split(separator:" ").first ?? "")}.joined(separator:" → ");return}
+  if goal=="清除本次记录"{history=[];previous="";input="";status="已清除本次记录";return}
+  if goal=="清除经验"{Experience.clear();Capabilities.clear();status="经验已清除";return}
   if ["本地搜索","联网搜索","查资料","自主搜索"].contains(where:goal.hasPrefix){
    status="查询中"
    if goal.hasPrefix("本地搜索"){status=lookup(String(goal.dropFirst(4)).trimmingCharacters(in:.whitespaces));return}
    if goal.hasPrefix("联网搜索"){status=try await web(String(goal.dropFirst(4)).trimmingCharacters(in:.whitespaces));return}
    status=try await tools("查本机应用用 search_local，查公共知识用 search_web。"+goal,nil,goal,onlySearch:true).value;return
   }
+  if try await routeWeb(goal){return}
   var feed=Feed();defer{feed.close()}
   var app=target
   if let r=goal.range(of:"^(?:请|帮我|先|请先|请帮我|仅|只)?(?:打开|切换到|启动应用|启动|open )",options:.regularExpression){
@@ -263,6 +289,7 @@ enum Local {
     if queue.isEmpty{status="已执行 "+String(completed)+" 步，末步："+status;return}
     goal=queue.removeFirst();advance=false;errors=0;last="";past=[];cachedKey=""
    }
+   recordStep("桌面",completed+1,completed+queue.count+1)
    if goal.hasPrefix("打开") && (chained || catalog[String(goal.dropFirst(2)).trimmingCharacters(in:.whitespaces)] != nil){
     let name=String(goal.dropFirst(2)).trimmingCharacters(in:.whitespaces)
     guard catalog[name] != nil else{throw fail("未匹配应用全名："+name)}
@@ -278,7 +305,19 @@ enum Local {
    guard let a=app,ws.frontmostApplication==a else{throw fail("前台已切换，停止")}
    let ax=AXUIElementCreateApplication(a.processIdentifier)
    AXUIElementSetMessagingTimeout(ax,0.25)
-   guard let raw=attr(ax,"AXFocusedWindow") else{errors+=1;try await Task.sleep(nanoseconds:150000000);continue}
+   var frontWindow=attr(ax,"AXFocusedWindow")
+   if frontWindow==nil{
+    if let main=attr(ax,"AXMainWindow"),let windows=attr(ax,"AXWindows") as? [AXUIElement],windows.count==1,CFEqual(main,windows[0]),attr(windows[0],"AXMinimized") as? Bool != true{
+     _=AXUIElementPerformAction(windows[0],"AXRaise" as CFString)
+    }
+    for _ in 0..<12{
+     try await Task.sleep(nanoseconds:100000000)
+     guard ws.frontmostApplication==a else{throw fail("前台已改变")}
+     frontWindow=attr(ax,"AXFocusedWindow")
+     if frontWindow != nil{break}
+    }
+   }
+   guard let raw=frontWindow else{throw fail("没有可用窗口，请先打开或恢复窗口再试")}
    let window=raw as! AXUIElement
    guard let box=frame(window),read(window,"AXSubrole")=="AXStandardWindow" else{throw fail("遇到对话框或特殊窗口，已停止")}
    if let answer=Locator.metadata(goal,app:a.localizedName ?? "未知",window:read(window,"AXTitle")){
@@ -291,16 +330,29 @@ enum Local {
    let cacheKey=streamKey+"#"+String(rev)
    let reuse=cacheKey==cachedKey && errors==0
    let accurate=errors>0
-   let reader=Task.detached(priority:.userInitiated){if reuse{return [Word]()};return await Desk.inspect(image,accurate:accurate)}
+   // Partial OCR only supplies optional model context. Exact actions always
+   // use a full scan, and retries never trust a partial region.
+   let delta=feed.q.sync{feed.revision==rev ? feed.changed:CGRect.null}
+   let partial = !reuse && !accurate && Locator.target(goal)==nil && cachedKey==streamKey+"#"+String(rev-1) && !delta.isNull && delta.width*delta.height<0.42
+   let keep=partial ? cachedWords.filter{!delta.contains(CGPoint(x:$0.point.x,y:1-$0.point.y))}:[]
+   let reader=Task.detached(priority:.userInitiated){if reuse{return [Word]()};return await Desk.inspect(image,accurate:accurate,region:partial ? delta:nil)}
    let nodes=elements(window);try Task.checkCancellation()
    let names=nodes.map{n in ["AXTitle","AXDescription","AXPlaceholderValue"].map{read(n,$0)}}
    let boxes=nodes.map{Locator.box(frame($0),box)}
-   let context=a.bundleIdentifier ?? String(a.processIdentifier)
-   var labels=nodes.enumerated().map{"\($0.offset):"+title($0.element)+(attr($0.element,"AXFocused") as? Bool == true ? " focused":"")}
-   for k in nodes.indices where Experience.known(context,title(nodes[k])){labels[k]+=" [曾验证选中，需重新核实]"}
-   if !reuse {cachedWords=await reader.value;cachedKey=cacheKey}
+   let context=a.bundleURL.map(Capabilities.scope) ?? String(a.processIdentifier)
+   let roles=nodes.map{read($0,"AXRole")}
+   Capabilities.observe(context,roles)
+   let titles=nodes.indices.map{idx in roles[idx]+" "+(names[idx]+[read(nodes[idx],"AXIdentifier")]).map{String($0.prefix(26))}.joined(separator:" ")}
+   var labels=nodes.indices.map{"\($0):"+titles[$0]+(attr(nodes[$0],"AXFocused") as? Bool == true ? " focused":"")}
+   for k in nodes.indices where Capabilities.known(context,roles[k],titles[k]){labels[k]+=" [曾验证选中，需重新核实]"}
+   if !reuse {cachedWords=keep + (await reader.value);cachedKey=partial ? "":cacheKey}
    try Task.checkCancellation()
    var direct=Locator.exact(goal,names,boxes,cachedWords)
+   if direct==nil,let wanted=Locator.target(goal),!cachedWords.contains(where:{Locator.norm($0.text)==wanted}){
+    let candidates=nodes.indices.filter{names[$0].map(Locator.norm).contains(wanted)}
+    let verified=candidates.filter{Capabilities.known(context,roles[$0],titles[$0])}
+    if candidates.count>1 && verified.count==1{throw fail("检测到同名控件，未按旧经验点击")}
+   }
    if direct==nil,let desired=Locator.target(goal),desired.hasSuffix("输入框"),desired.count>3{
     let short="点击"+String(desired.dropLast(3))
     if let idx=Locator.exact(short,names,boxes,cachedWords),["AXTextField","AXTextArea","AXSearchField"].contains(read(nodes[idx],"AXRole")){direct=idx}
@@ -313,7 +365,10 @@ enum Local {
     status="定位 · "+(a.localizedName ?? "")
     m=Move(action:"click",value:String(hit))
    }else if Locator.target(goal) != nil && !readonly {
-    if !accurate {errors+=1;cachedKey="";continue}
+    if errors<3{
+     errors+=1;cachedKey="";status="重新定位 · "+String(errors)+"/3"
+     try await Task.sleep(nanoseconds:UInt64(errors*150000000));continue
+    }
     throw fail("无法唯一核实目标，未点击")
    }else{
     status="第 \(i) 次观察 · "+(a.localizedName ?? "")
@@ -350,7 +405,7 @@ enum Local {
 
     }
     let position=Locator.box(frame(node),box)
-    guard labels[idx].hasPrefix("\(idx):"+label),position==boxes[idx],!position.isNull,
+    guard titles[idx]==label,position==boxes[idx],!position.isNull,
           attr(node,"AXEnabled") as? Bool != false,read(node,"AXSubrole") != "AXSecureTextField",
           same(a,ax,window,box) else{errors+=1;last="";cachedKey="";continue}
     let evidence=cachedWords.filter{position.contains($0.point)}.map{$0.text}.joined(separator:" ")
@@ -360,6 +415,8 @@ enum Local {
      if direct != nil {status="目标已经选中";if chained{advance=true;continue};return}
      past.append("目标已经选中，继续后续任务");errors+=1;continue
     }
+    if let r=frame(node){avoid(r)}
+    try Task.checkCancellation()
     let fields=["AXTextField","AXTextArea","AXSearchField"]
     let key=streamKey+" "+label+" "+String(describing:position)
     guard !clicked.contains(key) else{throw fail("已操作过该控件，避免重复执行")}
@@ -368,6 +425,7 @@ enum Local {
      guard AXUIElementSetAttributeValue(node,"AXFocused" as CFString,kCFBooleanTrue) == .success,
            try await verify(a,{self.attr(ax,"AXFocusedUIElement").map{CFEqual($0,node)} ?? false})
      else{errors+=1;cachedKey="";past.append("焦点未确认，重新定位");last="";continue}
+     Capabilities.learn(context,role,label)
      focused=node
      clicked.insert(key)
      if direct != nil {status="已核实输入焦点";if !chained{return};advance=true}
@@ -398,12 +456,12 @@ enum Local {
       return feed.q.sync{feed.revision != rev}
      })
      guard changed else{throw fail("未观察到点击效果，避免重复执行")}
-     let priorHit=Experience.known(context,label)
-     if selected {Experience.learn(context,label)}
+     let priorHit=Capabilities.known(context,role,label)
+     if selected {Capabilities.learn(context,role,label)}
      if direct != nil {
       if let current=attr(ax,"AXFocusedWindow"),let wanted=Locator.target(goal),Locator.norm(read(current as! AXUIElement,"AXTitle"))==wanted{
        let known=priorHit
-       Experience.learn(context,label)
+       Capabilities.learn(context,role,label)
        status=(known ? "经验命中，已复核窗口：" : "已核实窗口：")+wanted
       }else{status=selected ? "已核实标签选中："+visible:"点击后画面有变化，请核对"}
       if !chained{return}
@@ -475,10 +533,13 @@ enum Local {
  }
  func startChain(_ data:Data?=nil,early:Task<String,Error>?=nil){
   history=Array(history.suffix(8))
-  cancel();busy=true;automatic=true
+  cancel();busy=true;automatic=true;stepInfo="";duration=""
+  completedSteps=0;totalSteps=0
+  observeClicks()
+  let started=ProcessInfo.processInfo.systemUptime
   status=data == nil ? "正在规划…":"本地转写中…"
   job=Task{
-   defer{if !Task.isCancelled {busy=false;automatic=false}}
+   defer{if !Task.isCancelled {mouseWatch?.cancel();busy=false;automatic=false;duration=String(format:"%.1fs",ProcessInfo.processInfo.systemUptime-started)}}
    do{
     if let data{
      let heard:String
@@ -497,7 +558,7 @@ enum Local {
     }else{command=s}
     if data != nil && (command.hasPrefix("自主搜索") || command.hasPrefix("查资料")){status="离线语音仅支持本地搜索";return}
     previous=command
-    try await drive(command);return
+    try await runGoal(command);return
 
    }catch{if !Task.isCancelled{status=error.localizedDescription}}
   }
@@ -589,6 +650,7 @@ enum Local {
   }
  }
  func cancel(){
+  mouseWatch?.cancel();mouseWatch=nil
   automatic=false;progress="";job?.cancel();job=nil;busy=false
   status="就绪"
  }
@@ -613,6 +675,7 @@ struct Handle:NSViewRepresentable{
  func updateNSView(_ nsView:Grab,context:Context){}
 }
 struct Pill:View{
+ @FocusState private var typing:Bool
  @ObservedObject var d:Desk
  @StateObject var grants=Grants()
  var need:Bool{!grants.ax || !grants.screen}
@@ -624,10 +687,10 @@ struct Pill:View{
  var hint:String{
   if grants.voiceHelp && grants.mic != .authorized{return grants.mic == .notDetermined ? "麦克风弹窗请点「允许」" : "点此进入麦克风设置 → 开启 FollowMe"}
   if d.listening{return "正在听 · 说出新指令"}
-  if d.busy{return d.status+" "+d.progress}
+  if d.busy{return (d.stepInfo.isEmpty ? "":d.stepInfo+" · ")+d.status}
   if need && d.status=="就绪"{return !grants.ax ? "点击开启辅助功能":"点击开启屏幕录制 · 授权后重启"}
   if d.live{return "正在监听 · "+d.status}
-  return d.status=="就绪" ? "FollowMe   ·   "+(d.target?.localizedName ?? "本地运行") : d.status
+  return d.status=="就绪" ? "FollowMe 2.1 ·   "+(d.target?.localizedName ?? "本地运行") : (d.duration.isEmpty ? "":d.duration+" · ")+d.status
  }
  func grant(){
   grants.asked=true;grants.tip=0
@@ -643,9 +706,9 @@ struct Pill:View{
  }
  var body:some View{
   HStack(spacing:11){
-   Image(systemName:"waveform").font(.system(size:21,weight:.semibold)).foregroundStyle(d.listening ? Color.orange:Color.mint)
+   Image(systemName:d.listening ? "waveform" : (d.busy ? "bolt.fill" : (d.allowSearch ? "globe":"lock.shield.fill"))).font(.system(size:21,weight:.semibold)).foregroundStyle(d.listening ? Color.orange:Color.mint)
     .frame(width:30,height:44).overlay(Handle())
-   if need && grants.tip < 1 {
+   if need && grants.asked && grants.tip < 2 {
     Button{grant()}label:{
      VStack(alignment:.leading,spacing:4){
       Text(!grants.ax ? "1/2  辅助功能 · 允许点击和输入" : "2/2  屏幕录制 · 允许识别窗口").font(.system(size:14,weight:.semibold))
@@ -658,7 +721,7 @@ struct Pill:View{
     Button("去设置"){grant()}.font(.system(size:12,weight:.semibold)).foregroundStyle(.black).padding(.horizontal,10).frame(height:34).background(Color.mint,in:Capsule())
    }else{
    VStack(alignment:.leading,spacing:3){
-    TextField("输入任务，回车执行",text:$d.input).textFieldStyle(.plain).font(.system(size:15)).onSubmit{send()}.disabled(d.busy || d.listening)
+    TextField("输入任务，或用「目标：」匹配应用",text:$d.input).focused($typing).onChange(of:d.wakeCount){_,_ in typing=true}.textFieldStyle(.plain).font(.system(size:15)).onSubmit{send()}.disabled(d.busy || d.listening)
     Button{if need{grant()}else if grants.voiceHelp && grants.mic != .authorized{NSWorkspace.shared.open(URL(string:"x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")!)}}label:{
      Text(hint).font(.system(size:11)).foregroundStyle(need ? Color.orange : Color.white.opacity(0.68)).lineLimit(1).truncationMode(.middle)
     }.buttonStyle(.plain).help(hint)
@@ -672,8 +735,24 @@ struct Pill:View{
    }
   }.buttonStyle(.plain).padding(.leading,16).padding(.trailing,13).frame(width:422,height:64)
    .background(LinearGradient(colors:[Color(red:0.09,green:0.15,blue:0.19),Color(red:0.065,green:0.07,blue:0.11)],startPoint:.leading,endPoint:.trailing),in:Capsule())
+   .overlay(alignment:.bottom){
+    if d.busy && d.totalSteps>0{
+     ProgressView(value:Double(d.completedSteps),total:Double(d.totalSteps)).progressViewStyle(.linear).tint(.mint).frame(width:260).padding(.bottom,5)
+    }
+   }
    .overlay(Capsule().strokeBorder(Color.white.opacity(0.19),lineWidth:1).allowsHitTesting(false)).preferredColorScheme(.dark)
    .contextMenu{
+    ForEach(["能力地图","继续任务","执行计划","返回原应用","技能列表"],id:\.self){cmd in
+     Button(cmd){d.input=cmd;d.startChain()}.disabled(d.busy || d.live)
+    }
+    Divider()
+    Button("权限指引"){grants.tip=0;grants.asked=true}.disabled(!need || d.busy)
+    Text("FollowMe 2.1 · Build "+(Bundle.main.object(forInfoDictionaryKey:"CFBundleVersion") as? String ?? "?"))
+    Button("本机检查"){d.input="本机检查";d.startChain()}.disabled(d.busy || d.live)
+    Toggle("允许逐次询问联网搜索",isOn:$d.allowSearch).disabled(d.busy)
+    Button("清除本次记录"){d.journey.clear();d.history=[];d.previous="";d.input="";d.status="记录已清除"}.disabled(d.busy || d.live)
+    Button("关闭离线网页"){d.input="关闭离线网页";d.startChain()}.disabled(d.busy || d.webSession==nil)
+    Divider()
     Button("停止任务"){d.stopLive()};Button("退出 FollowMe"){d.stopLive();NSApp.terminate(nil)}}
    .task{
     while !Task.isCancelled{
@@ -696,14 +775,24 @@ struct Pill:View{
  }
  var panel:PillWindow!
  let desk=Desk()
+ var mouseHook:Any?,optionHook:Any?
+ var optionPair=OptionPair()
+ func handleOption(_ e:NSEvent){
+  guard NSApp.modalWindow==nil,optionPair.update(code:e.keyCode,flags:e.modifierFlags,time:e.timestamp,keys:Interaction.count(.keyDown)) else{return}
+  desk.takeover()
+  panel.makeKeyAndOrderFront(nil)
+  desk.wakeCount+=1
+ }
  func applicationDidFinishLaunching(_ note:Notification){
   let args=CommandLine.arguments
+  if args.contains("--check-local"){Task{await desk.diagnostics();print(desk.status);exit(0)};return}
   if args.contains("--benchmark") {Task{await Benchmark.run(desk,folder:URL(fileURLWithPath:args.last!))};return}
   if args.contains("--engine-check"){
    print("Ollama · 127.0.0.1:11434")
    exit(0)
   }
   if args.contains("--replay"){Task{await desk.replay()};return}
+  if args.contains("--build-info"){print("FollowMe",Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") ?? "-", "Build",Bundle.main.object(forInfoDictionaryKey:"CFBundleVersion") ?? "-");exit(0)}
   if args.contains("--permissions"){print("AX",AXIsProcessTrusted(),"Screen",CGPreflightScreenCaptureAccess());exit(0)}
   let r=NSScreen.main!.visibleFrame
   let w=PillWindow(contentRect:NSRect(x:r.midX-211,y:r.maxY-90,width:422,height:64),styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
@@ -712,6 +801,13 @@ struct Pill:View{
   w.setFrameAutosaveName("FollowMePill")
   let view=NSHostingView(rootView:Pill(d:desk));w.contentView=view
   w.orderFrontRegardless()
+  desk.capsule=w
+  mouseHook=NSEvent.addGlobalMonitorForEvents(matching:[.leftMouseDown,.rightMouseDown,.otherMouseDown]){[weak self] event in
+   guard let self,self.desk.busy,NSApp.modalWindow==nil,event.cgEvent?.getIntegerValueField(.eventSourceUnixProcessID) != Int64(getpid()) else{return}
+   self.desk.takeover()
+  }
+  optionHook=NSEvent.addGlobalMonitorForEvents(matching:.flagsChanged){[weak self] event in self?.handleOption(event)}
+  NSEvent.addLocalMonitorForEvents(matching:.flagsChanged){[weak self] event in self?.handleOption(event);return event}
   NSEvent.addLocalMonitorForEvents(matching:.keyDown){[weak self] event in
    if event.keyCode==53{self?.desk.stopLive();return nil}
    if event.modifierFlags.contains(.command),event.charactersIgnoringModifiers=="q"{NSApp.terminate(nil);return nil}
@@ -726,7 +822,7 @@ struct Pill:View{
     print("visible",NSApp.windows.filter{$0.isVisible}.count,w.frame.size,w.isOpaque,w.isFloatingPanel)
     exit(0)
    }
-  }else if !AXIsProcessTrusted(){_=AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt":true] as CFDictionary)}
+  }
  }
  func applicationWillTerminate(_ note:Notification){desk.stopLive()}
 }

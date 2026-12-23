@@ -23,13 +23,14 @@ extension Desk {
   return hits.isEmpty ? "本机应用无匹配":hits.prefix(10).joined(separator:", ")
  }
  func web(_ q:String) async throws ->String{
+  guard allowSearch else{throw fail("严格离线 · 右键悬浮窗可开启逐次询问")}
   guard !q.isEmpty,q.count<=80,!q.contains(where:{$0.isNewline || $0.isControlChar}) else{throw fail("请缩短查询")}
   let alert=NSAlert()
   alert.messageText="仅此次联网查询？"
   alert.informativeText="将以下关键词发送给 DuckDuckGo 即时答案服务（不上传画面）：\n"+q
   alert.addButton(withTitle:"保持离线");alert.addButton(withTitle:"允许一次")
   try Task.checkCancellation()
-  guard alert.runModal() == .alertSecondButtonReturn else{throw fail("保持离线，未发送")}
+  let choice=alert.runModal();if busy{observeClicks()};guard choice == .alertSecondButtonReturn else{throw fail("保持离线，未发送")}
   try Task.checkCancellation()
   var u=URLComponents(string:"https://api.duckduckgo.com/")!
   u.queryItems=[URLQueryItem(name:"q",value:q),URLQueryItem(name:"format",value:"json"),URLQueryItem(name:"no_redirect",value:"1")]
@@ -48,7 +49,7 @@ extension Desk {
   var used=Set<String>()
   for _ in 0..<3 {
    try Task.checkCancellation()
-   let names=specs.keys.sorted().filter{!used.contains($0) && (!onlySearch || $0.hasPrefix("search_"))}
+   let names=specs.keys.sorted().filter{(allowSearch || $0 != "search_web") && !used.contains($0) && (!onlySearch || $0.hasPrefix("search_"))}
    let schema:Obj=["type":"object","properties":["value":["type":"string"]],"required":["value"]]
    let definitions:[Obj]=names.map{["type":"function","function":["name":$0,"description":specs[$0]!,"parameters":schema] as Obj]}
    let body:Obj=["model":"qwen3.5:4b","stream":false,"think":false,"tools":definitions,"messages":messages,"keep_alive":"15m","options":["temperature":0,"num_ctx":8192,"num_predict":240]]

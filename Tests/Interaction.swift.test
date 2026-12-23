@@ -1,0 +1,41 @@
+import AppKit
+extension Controller {
+ func regression()async{
+  func test(_ label:String,_ ok:Bool){print(label,ok);if !ok{exit(2)}}
+  var pair=OptionPair()
+  func flag(_ time:Double,_ f:NSEvent.ModifierFlags,_ keys:UInt32=0)->Bool{
+   pair.update(code:58,flags:f,time:time,keys:keys)
+  }
+  test("single",!flag(1,.option) && !flag(1.1,[]))
+  test("pair",!flag(1.2,.option) && flag(1.3,[]))
+  test("hold",!flag(2,.option) && !flag(3,[]) && !flag(3.1,.option) && !flag(3.2,[]))
+  test("shortcut",!flag(3.3,.option) && !flag(3.4,[],1))
+  test("chord",!flag(4,[.command,.option]) && !flag(4.1,[]))
+  let safe=NSScreen.main!.visibleFrame
+  let start=panel.frame
+  let t=NSRect(x:start.midX-15,y:start.midY-10,width:30,height:20)
+  let ax=NSRect(x:t.minX,y:NSScreen.screens.first!.frame.maxY-t.maxY,width:t.width,height:t.height)
+  desk.avoid(ax)
+  test("panel-moved",!panel.frame.intersects(t) && safe.contains(panel.frame))
+  let moved=panel.frame
+  desk.avoid(ax)
+  test("no-jitter",panel.frame==moved)
+  panel.setFrameOrigin(start.origin)
+  let monitor=CGRect(x:-1440,y:-100,width:1440,height:900)
+  let top=CGRect(x:-1100,y:710,width:422,height:64)
+  test("second-screen",Interaction.placement(top,top,monitor) != nil)
+  test("tiny",Interaction.placement(top,top,top)==nil)
+  desk.busy=true
+  let job=Task<Void,Never>{try? await Task.sleep(nanoseconds:5000000000)}
+  desk.job=job;desk.takeover()
+  test("cancel",job.isCancelled && !desk.busy)
+  print("before",desk.wakeCount)
+  for (t,pressed) in [(10.0,true),(10.07,false),(10.14,true),(10.2,false)]{
+   let e=NSEvent.keyEvent(with:.flagsChanged,location:.zero,modifierFlags:pressed ? [.option]:[],timestamp:t,windowNumber:panel.windowNumber,context:nil,characters:"",charactersIgnoringModifiers:"",isARepeat:false,keyCode:58)!
+   handleOption(e)
+  }
+  try? await Task.sleep(nanoseconds:300000000)
+  print("wake",desk.wakeCount,"key",panel.isKeyWindow,"editor",panel.firstResponder is NSTextView)
+  exit(0)
+ }
+}
