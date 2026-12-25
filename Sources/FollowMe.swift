@@ -221,6 +221,49 @@ enum Local {
   if let name=resolveApp(trimmed){return (name,"")}
   return nil
  }
+ static func sendHotkey(_ keyCode:CGKeyCode,_ flags:CGEventFlags,to pid:pid_t)->Bool{
+  guard let down=CGEvent(keyboardEventSource:nil,virtualKey:keyCode,keyDown:true),
+        let up=CGEvent(keyboardEventSource:nil,virtualKey:keyCode,keyDown:false) else{return false}
+  down.flags=flags;up.flags=flags
+  down.postToPid(pid);up.postToPid(pid)
+  return true
+ }
+ static func windowShortcut(_ raw:String)->(keyCode:CGKeyCode,flags:CGEventFlags,label:String)?{
+  let s=raw.trimmingCharacters(in:CharacterSet(charactersIn:" \t\n\r。.,，!！?？;；")).lowercased().replacingOccurrences(of:" ",with:"")
+  let hasTab=s.contains("tab") || s.contains("标签") || s.contains("分页")
+  if hasTab{
+   if s.contains("新建") || s.contains("新tab") || s.contains("新标签") || s.contains("新的tab") || s.contains("新的标签"){
+    return (17,.maskCommand,"已新建标签页")
+   }
+   if s.contains("下一个") || s.contains("右边") || s.contains("右侧") || s.contains("后一个"){
+    return (48,.maskControl,"已切换到下一个标签页")
+   }
+   if s.contains("上一个") || s.contains("左边") || s.contains("左侧") || s.contains("前一个"){
+    return (48,[.maskControl,.maskShift],"已切换到上一个标签页")
+   }
+   if s.contains("最后一个") || s.contains("末尾"){
+    return (25,.maskCommand,"已切换到最后一个标签页")
+   }
+   let digits:[(String,CGKeyCode,String)]=[
+    ("1",18,"1"),("一",18,"1"),("2",19,"2"),("二",19,"2"),("两",19,"2"),
+    ("3",20,"3"),("三",20,"3"),("4",21,"4"),("四",21,"4"),
+    ("5",23,"5"),("五",23,"5"),("6",22,"6"),("六",22,"6"),
+    ("7",26,"7"),("七",26,"7"),("8",28,"8"),("八",28,"8"),("9",25,"9"),("九",25,"9")
+   ]
+   for (token,code,num) in digits where s.contains("第"+token) || s.hasPrefix(token+"个"){
+    return (code,.maskCommand,"已切换到第 "+num+" 个标签页")
+   }
+  }
+  if ["刷新","刷新页面","刷新网页","重新加载","重新加载页面"].contains(s){return (15,.maskCommand,"已刷新当前页面")}
+  if ["后退","返回上一页","网页后退","上一页"].contains(s){return (33,.maskCommand,"已返回上一页")}
+  if ["前进","网页前进","下一页"].contains(s){return (30,.maskCommand,"已前进到下一页")}
+  return nil
+ }
+ static func looksLikeUIElement(_ text:String)->Bool{
+  let lower=text.lowercased()
+  let hints=["tab","标签","页面","网页","链接","按钮","菜单","选项","第","这个","那个","新","弹窗","侧边栏","详情","评论","视频","文章","图片","结果","窗口","列表","输入框","搜索框","图标"]
+  return hints.contains(where:lower.contains)
+ }
  func launch(_ name:String) async throws ->NSRunningApplication{
   try Task.checkCancellation()
   guard let url=catalog[name] else{throw fail("未找到应用："+name)}
@@ -352,6 +395,16 @@ enum Local {
   }else if try await routeWeb(goal){return}
   var feed=Feed();defer{feed.close()}
   var app=target
+  if let shortcut=Self.windowShortcut(goal){
+   guard let a=app,a.processIdentifier != getpid() else{throw fail("请先切换到任意目标应用")}
+   guard AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt":true] as CFDictionary) else{throw fail("请给 FollowMe 开启辅助功能并重启")}
+   a.activate(options:[])
+   for _ in 0..<16 where ws.frontmostApplication != a{try await Task.sleep(nanoseconds:25000000)}
+   guard ws.frontmostApplication==a else{throw fail("前台已切换，停止")}
+   guard Self.sendHotkey(shortcut.keyCode,shortcut.flags,to:a.processIdentifier) else{throw fail("无法发送快捷键")}
+   try await Task.sleep(nanoseconds:120000000)
+   status=shortcut.label;history.append(shortcut.label);return
+  }
   if let r=goal.range(of:"^(?:请|帮我|先|请先|请帮我|仅|只)?(?:打开|切换到|启动应用|启动|open )",options:.regularExpression){
    let suffix=goal[r.upperBound...].trimmingCharacters(in:.whitespaces)
    if let matched=resolveAppPrefix(suffix){
@@ -362,11 +415,13 @@ enum Local {
     if goal.hasPrefix("然后"){goal=String(goal.dropFirst(2))}
    }else{
     let cleaned=suffix.trimmingCharacters(in:CharacterSet(charactersIn:" \t\n\r。.,，!！?？;；"))
-    guard !cleaned.isEmpty,!cleaned.contains("然后"),!cleaned.contains("点击"),!cleaned.contains("输入") else{throw fail("请明确指定应用原名，未操作原窗口")}
-    status="匹配本机应用…"
-    let plan=try await infer(cleaned)
-    try await activateRoutine(plan)
-    return
+    if !cleaned.isEmpty,!cleaned.contains("然后"),!cleaned.contains("点击"),!cleaned.contains("输入"),!Self.looksLikeUIElement(cleaned){
+     status="匹配本机应用…"
+     if let plan=try? await infer(cleaned){
+      try await activateRoutine(plan)
+      return
+     }
+    }
    }
   }
   let hadLaunch = !pageSearch && goal != request.trimmingCharacters(in:.whitespacesAndNewlines)
