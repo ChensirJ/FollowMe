@@ -18,4 +18,8 @@ for suite in Language30 Language27 Language28; do
   "$tmp/$suite" -AppleLanguages '(zh-Hans)'
 done
 
+echo "==> Running VoiceGate29"
+swiftc -swift-version 5 Sources/Voice.swift Tests/VoiceGate29.swift -o "$tmp/VoiceGate29"
+"$tmp/VoiceGate29"
+
 echo "All checks passed."

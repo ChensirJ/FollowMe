@@ -1,22 +1,26 @@
 import Foundation
 struct VoiceGate {
  var floor:Float = -64
+ var peak:Float = -90
  var attack=0,tail=0,age=0
  var active=false
  var first:Float = -90,previous:Float = -90
  var seen=0,steady=0
- var cutoff:Float {min(-34,max(-56,floor+10))}
+ var cutoff:Float {min(-30,max(-56,floor+9))}
+ var release:Float {max(cutoff-3,min(-26,peak-11))}
  mutating func tick(_ level:Float){
   seen+=1
-  steady=abs(previous-level)<1.2 ? steady+1:0
-  if !active && steady>=3 && level < -35 {floor=level;attack=0}
+  steady=abs(previous-level)<1.5 ? steady+1:0
+  if !active && seen==1 && level < -28 {floor=max(-85,level)}
+  if !active && steady>=3 && level < -30 {floor=level;attack=0}
   defer{previous=level}
   if !active{
-   if level>cutoff{if attack==0{first=level};attack+=1}else{attack=0;floor += 0.12*(max(-85,level)-floor)}
-   if attack>=2 && (abs(level-first)>1.2 || seen>attack || level > -35){active=true;age=attack}
+   if level>cutoff{if attack==0{first=level};attack+=1}else{attack=0;floor += 0.15*(max(-85,level)-floor)}
+   if attack>=2 && (abs(level-first)>1.2 || seen>attack || level > -32){active=true;age=attack;peak=max(first,level)}
   }else{
    age+=1
-   tail=level>cutoff-4 ? 0:tail+1
+   if level>peak{peak=level}
+   tail=level>release ? 0:tail+1
   }
  }
  var finished:Bool{active && tail>=10}
