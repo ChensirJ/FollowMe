@@ -2,7 +2,7 @@
 <h1 align="center">FollowMe</h1>
 <p align="center">Control your Mac by voice or text from one floating panel.</p>
 <p align="center"><strong>English</strong> · <a href="README.zh-CN.md">简体中文</a></p>
-<p align="center"><a href="https://github.com/ChensirJ/FollowMe/releases/download/v3.0.0-build27/FollowMe-3.0.0-build27-arm64.zip"><strong>Download v3.0.0 · Build 27 for Apple Silicon</strong></a> · <a href="https://github.com/ChensirJ/FollowMe/releases/tag/v3.0.0-build27">Release notes &amp; SHA-256</a></p>
+<p align="center"><a href="https://github.com/ChensirJ/FollowMe/releases/download/v3.0.0-build28/FollowMe-3.0.0-build28-arm64.zip"><strong>Download v3.0.0 · Build 28 for Apple Silicon</strong></a> · <a href="https://github.com/ChensirJ/FollowMe/releases/tag/v3.0.0-build28">Release notes &amp; SHA-256</a></p>
 
 <p align="center"><img src="docs/en.png" width="422" alt="FollowMe floating panel in English"></p>
 
@@ -20,7 +20,9 @@ FollowMe is a native Swift assistant for macOS. It runs models locally through O
 
 The interface follows the macOS language at launch: Simplified Chinese for Chinese preferences, English otherwise. Common commands work in either language. Use exact installed app names and visible control labels. [See the full bilingual command guide](Advanced-Commands.md).
 
-## Build 27 · Advanced commands
+## Build 28 · Freshness guards & advanced commands
+
+Build 28 adds stricter pre-action and post-action verification across both native Accessibility and Chrome DevTools MCP: FollowMe pins the active window and page URL, pauses while pages are still loading, stops immediately if a dialog or modal appears, re-confirms control identity and position before clicking or typing, and verifies scrollbar/text movement after scrolling.
 
 | Task | Example |
 | --- | --- |
@@ -82,12 +84,7 @@ Install Xcode Command Line Tools and the official arm64 Node.js 22.23.5 distribu
 ```sh
 ./prepare-runtime.sh
 ./build.sh
-testdir=$(mktemp -d)
-for suite in Language30 Language27; do
-  swiftc Sources/Language.swift Sources/Advanced.swift "Tests/$suite.swift" -o "$testdir/$suite"
-  "$testdir/$suite" -AppleLanguages '(en)'
-  "$testdir/$suite" -AppleLanguages '(zh-Hans)'
-done
+./test.sh
 ```
 
 Local builds use ad hoc signing unless you set `FOLLOWME_SIGN_ID` to your own signing identity. Changing signatures can require reauthorization. The repository app directory is a build template, not the signed download.

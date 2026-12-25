@@ -245,7 +245,14 @@ enum Local {
    count+=1
    let role=read(e,"AXRole")
    if ["AXButton","AXTextField","AXTextArea","AXRadioButton","AXRow","AXSearchField","AXTab","AXLink"].contains(role),read(e,"AXSubrole") != "AXSecureTextField",attr(e,"AXEnabled") as? Bool != false {result.append(e)}
-   if let children=attr(e,"AXChildren") as? [AXUIElement]{todo.append(contentsOf:children.prefix(100).reversed())}
+   if let children=attr(e,"AXChildren") as? [AXUIElement]{
+    let batch=Array(children.prefix(100))
+    if count==1{
+     let tools=batch.filter{read($0,"AXRole")=="AXToolbar"}
+     todo.append(contentsOf:batch.filter{read($0,"AXRole") != "AXToolbar"}.reversed())
+     todo.append(contentsOf:tools.reversed())
+    }else{todo.append(contentsOf:batch.reversed())}
+   }
   }
   return result
  }
@@ -306,6 +313,7 @@ enum Local {
   let chained=queue.count>1
   goal=queue.removeFirst()
   var readonly=Locator.readOnly(goal)
+  var pinnedWindow:AXUIElement?,pinnedPage:AXUIElement?,pinnedURL:URL?
   var pageLock:AXUIElement?,searchField:AXUIElement?
   var advance=false,focused:AXUIElement?
   var completed=hadLaunch ? 1:0,executed=0
@@ -329,7 +337,7 @@ enum Local {
    if goal.hasPrefix("打开") && (chained || catalog[String(goal.dropFirst(2)).trimmingCharacters(in:.whitespaces)] != nil){
     let name=String(goal.dropFirst(2)).trimmingCharacters(in:.whitespaces)
     guard catalog[name] != nil else{throw fail("未匹配应用全名："+name)}
-    app=try await launch(name);focused=nil;pageLock=nil;checkSearch=false;query=""
+    app=try await launch(name);pinnedWindow=nil;pinnedPage=nil;pinnedURL=nil;focused=nil;pageLock=nil;checkSearch=false;query=""
     status="前台已核实："+name;history.append(status);advance=true;continue
    }
   guard AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt":true] as CFDictionary) else{throw fail("请给 FollowMe 开启辅助功能并重启")}
@@ -356,6 +364,14 @@ enum Local {
    guard let raw=frontWindow else{throw fail("没有可用窗口，请先打开或恢复窗口再试")}
    let window=raw as! AXUIElement
    guard let box=frame(window),read(window,"AXSubrole")=="AXStandardWindow" else{throw fail("遇到对话框或特殊窗口，已停止")}
+   if let previous=pinnedWindow,!CFEqual(window,previous){throw fail("目标窗口已变化")}
+   pinnedWindow=window
+   try await readyScene(a,ax,window,box)
+   let page=contentRoot(window)
+   if let pinned=pinnedPage{
+    guard let page,CFEqual(page,pinned),attr(page,"AXURL") as? URL==pinnedURL else{throw fail("页面已变化，停止")}
+   }
+   pinnedPage=page;pinnedURL=page.flatMap{attr($0,"AXURL") as? URL}
    if let answer=Locator.metadata(goal,app:a.localizedName ?? "未知",window:read(window,"AXTitle")){
     guard same(a,ax,window,box) else{errors+=1;continue}
     status="系统回读："+answer;return
@@ -372,7 +388,7 @@ enum Local {
    let partial = !reuse && !accurate && Locator.target(goal)==nil && baseStream==streamKey && partialCount<4 && !cachedKey.isEmpty && !delta.isNull && delta.width*delta.height<0.42
    let keep=partial ? cachedWords.filter{!delta.contains(CGPoint(x:$0.point.x,y:1-$0.point.y))}:[]
    let reader=Task.detached(priority:.userInitiated){if reuse{return [Word]()};return await Desk.inspect(image,accurate:accurate,region:partial ? delta:nil)}
-   let nodes=elements(window);try Task.checkCancellation()
+   let nodes=elements(page ?? window);try Task.checkCancellation()
    let names=nodes.map{n in ["AXTitle","AXDescription","AXPlaceholderValue"].map{read(n,$0)}}
    let boxes=nodes.map{Locator.box(frame($0),box)}
    let context=a.bundleURL.map(Capabilities.scope) ?? String(a.processIdentifier)
@@ -384,6 +400,18 @@ enum Local {
    if !reuse {cachedWords=keep + (await reader.value);cachedKey=cacheKey;baseRevision=rev;baseStream=streamKey;partialCount=partial ? partialCount+1:0}
    try Task.checkCancellation()
    var direct=Locator.exact(goal,names,boxes,cachedWords)
+   if let root=page,let name=Locator.target(goal),direct==nil{
+    let matches=nodes.indices.filter{names[$0].map(Locator.norm).contains(name)}
+    let words=cachedWords.filter{Locator.norm($0.text)==name}
+    if matches.count==1,let k=matches.first,words.count<=1,
+       let owner=document(nodes[k]),CFEqual(owner,root),let rect=frame(nodes[k]),box.intersects(rect),
+       ["AXButton","AXTextArea","AXTextField","AXSearchField"].contains(roles[k]){
+     let center=CGPoint(x:rect.midX,y:rect.midY)
+     let hit=hitsTarget(ax,nodes[k],center)
+     let visual=words.first.map{hitsTarget(ax,nodes[k],CGPoint(x:box.minX+$0.point.x*box.width,y:box.minY+$0.point.y*box.height))} ?? false
+     if hit || visual{direct=k}
+    }
+   }
    if let page=pageLock,let label=Locator.target(goal){
     let matches=nodes.indices.filter{k in
      roles[k]=="AXButton" && Locator.norm(names[k][0])==label && document(nodes[k]).map{CFEqual($0,page)}==true
@@ -396,6 +424,7 @@ enum Local {
    }else if direct==nil,Locator.target(goal)=="搜索框",let field=pageField(nodes,queue,box){
     direct=field
    }
+   // Do not let remembered labels override a fresh ambiguity.
    if direct==nil,let wanted=Locator.target(goal),!cachedWords.contains(where:{Locator.norm($0.text)==wanted}){
     let candidates=nodes.indices.filter{names[$0].map(Locator.norm).contains(wanted)}
     let verified=candidates.filter{Capabilities.known(context,roles[$0],titles[$0])}
@@ -429,6 +458,10 @@ enum Local {
    guard same(a,ax,window,box), feed.q.sync(execute:{feed.revision})==rev || ["done","stop","open"].contains(m.action) else{
     errors+=1;cachedKey="";past.append("窗口变化，丢弃旧定位");continue
    }
+   try await readyScene(a,ax,window,box)
+   if let page{
+    guard let current=contentRoot(window),CFEqual(current,page),attr(current,"AXURL") as? URL==pinnedURL else{throw fail("页面已变化，停止")}
+   }
    if m.action=="done" || m.action=="stop"{
     if m.action=="done" && !readonly && executed==0{throw fail("没有观察到操作，无法确认完成")}
     if m.action=="done" && !queue.isEmpty{advance=true;continue}
@@ -442,7 +475,7 @@ enum Local {
    case "open":
     guard goal.localizedCaseInsensitiveContains(m.value) else{throw fail("请在指令中明确允许打开："+m.value)}
     if catalog[m.value]==nil {errors+=1;past.append("无此应用，请重新选择");continue}
-    app=try await launch(m.value);cachedKey=""
+    app=try await launch(m.value);pinnedWindow=nil;pinnedPage=nil;pinnedURL=nil;focused=nil;pageLock=nil;cachedKey=""
 
    case "click":
     guard let idx=Int(m.value),nodes.indices.contains(idx) else{errors+=1;past.append("编号无效，重新定位");continue}
@@ -467,7 +500,11 @@ enum Local {
      if direct != nil {status="目标已经选中";if chained{advance=true;continue};return}
      past.append("目标已经选中，继续后续任务");errors+=1;continue
     }
-    if let r=frame(node){avoid(r)}
+    guard let r=frame(node) else{throw fail("操作前目标已改变")}
+    avoid(r)
+    guard try await confirmTarget(a,ax,window,box,node,label,r),Locator.box(r,box)==position else{
+     errors+=1;last="";cachedKey="";past.append("布局已变化，重新定位");continue
+    }
     try Task.checkCancellation()
     let fields=["AXTextField","AXTextArea","AXSearchField"]
     let key=streamKey+" "+label+" "+String(describing:position)
@@ -476,7 +513,10 @@ enum Local {
     if fields.contains(role){
      guard AXUIElementSetAttributeValue(node,"AXFocused" as CFString,kCFBooleanTrue) == .success,
            try await verify(a,{self.attr(ax,"AXFocusedUIElement").map{CFEqual($0,node)} ?? false})
-     else{errors+=1;cachedKey="";past.append("焦点未确认，重新定位");last="";continue}
+     else{throw fail("输入目标已变化")}
+     try await Task.sleep(nanoseconds:85000000)
+     try await readyScene(a,ax,window,box)
+     guard let f=attr(ax,"AXFocusedUIElement"),CFEqual(f,node),frame(node)==r else{throw fail("输入目标已变化")}
      Capabilities.learn(context,role,label)
      focused=node;pageLock=document(node)
      checkSearch=pageLock != nil && Locator.target(goal)=="搜索框";query=""
@@ -499,6 +539,7 @@ enum Local {
      let oldText=staticLabels(window,vicinity)
      try Task.checkCancellation()
      guard same(a,ax,window,box),position==Locator.box(frame(node),box),title(node)==label else{throw fail("操作前目标已改变")}
+     guard try await confirmTarget(a,ax,window,box,node,label,r) else{throw fail("操作前目标已改变")}
      var polls=0
      if pageSearch{
       guard checkSearch,!query.isEmpty,direct != nil,let field=attr(ax,"AXFocusedUIElement"),
@@ -511,21 +552,24 @@ enum Local {
       for event in [down,up]{event.flags=[];event.postToPid(a.processIdentifier)}
 
      }else if AXUIElementPerformAction(node,"AXPress" as CFString) != .success{
-      errors+=1;cachedKey="";past.append("控件不支持点击，换路径");continue
+      throw fail("未观察到点击效果，避免重复执行")
      }
      clicked.insert(key);pageLock=nil
      let selected=role=="AXRadioButton" || role=="AXTab"
      let changed=try await verify(a,{
       if selected {return self.attr(node,"AXValue") as? Int==1 || self.attr(node,"AXSelected") as? Bool==true}
-      if let front=self.attr(ax,"AXFocusedWindow"),!CFEqual(front,window){return true}
+      if !self.same(a,ax,window,box){return false}
       if self.read(window,"AXTitle") != beforeTitle || self.attr(node,"AXEnabled") as? Bool==false{return true}
       polls+=1
       if polls==8 || polls==18 {
        if !self.staticLabels(window,vicinity).subtracting(oldText).isEmpty{return true}
-       if (self.attr(window,"AXChildren") as? [AXUIElement])?.count != beforeCount || self.elements(window).count != beforeNodes{return true}
+       if (self.attr(window,"AXChildren") as? [AXUIElement])?.count != beforeCount || self.elements(page ?? window).count != beforeNodes{return true}
       }
-      return feed.q.sync{feed.revision != rev}
+      return false
      })
+     try await Task.sleep(nanoseconds:95000000)
+     try await readyScene(a,ax,window,box)
+     if selected && !(attr(node,"AXValue") as? Int==1 || attr(node,"AXSelected") as? Bool==true){throw fail("未观察到点击效果，避免重复执行")}
      guard changed || (checkSearch && !query.isEmpty) else{throw fail("未观察到点击效果，避免重复执行")}
      if checkSearch && !query.isEmpty{
       checkSearch=false
@@ -542,6 +586,7 @@ enum Local {
        try await Task.sleep(nanoseconds:180000000)
       }
       guard verified else{throw fail("未核实结果页标题和链接，不重复搜索")}
+      try await readyScene(a,ax,window,box);pinnedPage=nil;pinnedURL=nil
       status="已核实结果页标题及相关链接";query="";advance=true;continue
      }
      let priorHit=Capabilities.known(context,role,label)
@@ -574,6 +619,8 @@ enum Local {
     try Task.checkCancellation()
     guard same(a,ax,window,box),let active=attr(ax,"AXFocusedUIElement"),CFEqual(active,node),
           attr(node,"AXValue") as? String == saved,read(node,"AXSelectedText").isEmpty else{throw fail("输入前焦点或内容已变化")}
+    guard let inputRect=frame(node),try await confirmTarget(a,ax,window,box,node,title(node),inputRect),
+          let focusNow=attr(ax,"AXFocusedUIElement"),CFEqual(focusNow,node),attr(node,"AXValue") as? String==saved,read(node,"AXSelectedText").isEmpty else{throw fail("输入前焦点或内容已变化")}
     let attribute=whole ? "AXValue":"AXSelectedText"
     guard AXUIElementSetAttributeValue(node,attribute as CFString,m.value as CFString) == .success else{throw fail("当前控件不允许插入文本")}
     written.insert(writeKey)
@@ -581,8 +628,12 @@ enum Local {
      let value=self.read(node,"AXValue")
      return (whole || isSearch) ? value==m.value : value != saved && value.contains(m.value) && value.utf16.count==saved.utf16.count+m.value.utf16.count
     }) else{throw fail("文本回读未确认，已停止且不重复输入")}
+    let confirmedValue=read(node,"AXValue")
+    try await Task.sleep(nanoseconds:95000000)
+    try await readyScene(a,ax,window,box)
+    guard read(node,"AXValue")==confirmedValue,let still=attr(ax,"AXFocusedUIElement"),CFEqual(still,node) else{throw fail("文本回读未确认，已停止且不重复输入")}
     if checkSearch{
-     try await Task.sleep(nanoseconds:250000000)
+     try await Task.sleep(nanoseconds:155000000)
      guard same(a,ax,window,box),self.read(node,"AXValue")==m.value else{throw fail("页面或输入内容已变化")}
      query=m.value
     }
@@ -590,8 +641,12 @@ enum Local {
     if isSearch && !goal.contains("然后") {status="已验证搜索框："+m.value;return}
    case "up","down":
     guard let e=CGEvent(scrollWheelEvent2Source:nil,units:.pixel,wheelCount:1,wheel1:m.action=="up" ? 360 : -360,wheel2:0,wheel3:0) else{throw fail("滚动失败")}
+    let prior=scrollStamp(window),labelsBefore=staticLabels(window,box)
+    try checkScene(a,ax,window,box)
     e.location=CGPoint(x:box.midX,y:box.midY);e.postToPid(a.processIdentifier)
-   guard try await verify(a,{feed.q.sync{feed.revision != rev}}) else{throw fail("未检测到滚动变化")}
+    try await Task.sleep(nanoseconds:180000000)
+    try await readyScene(a,ax,window,box)
+    guard feed.q.sync(execute:{feed.revision != rev}),scrollStamp(window) != prior || staticLabels(window,box) != labelsBefore else{throw fail("未检测到滚动变化")}
    default:throw fail("未知操作，停止")
    }
    try Task.checkCancellation()

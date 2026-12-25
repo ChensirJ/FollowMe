@@ -14,10 +14,10 @@ struct WebNode{
 @MainActor final class WebSession{
  let client=MCP()
  var owner:pid_t?
- var url="",field="",snapshot=""
+ var url="",field="",snapshot="",fieldID=""
  func load(_ file:URL) async throws{
   guard file.isFileURL,["html","htm"].contains(file.pathExtension.lowercased()),FileManager.default.fileExists(atPath:file.path) else{throw problem("请选择本地 HTML")}
-  url=file.absoluteString;field=""
+  url=file.absoluteString;field="";fieldID=""
   _=try await client.call("navigate_page",["url":url])
   try await refresh()
  }
@@ -25,8 +25,16 @@ struct WebNode{
   try accept(try await client.call("take_snapshot"))
  }
  func accept(_ data:String)throws{
+  snapshot=""
+  let lines=data.split(separator:"\n")
+  guard lines.first(where:{$0.contains(" RootWebArea ")})?.contains("url=\""+url+"\"")==true else{throw problem("页面已变化，停止")}
+  for line in lines{
+   let tokens=line.split(separator:" ",maxSplits:2)
+   guard tokens.count>=2,tokens[0].hasPrefix("uid=") else{continue}
+   if ["dialog","alertdialog"].contains(tokens[1].lowercased()) || line.contains(" modal=true"){throw problem("弹窗阻挡，已停止")}
+   if tokens[1]=="RootWebArea" && line.contains(" busy"){throw problem("页面加载中，已暂停")}
+  }
   snapshot=data
-  guard snapshot.split(separator:"\n").first(where:{$0.contains(" RootWebArea ")})?.contains("url=\""+url+"\"")==true else{throw problem("页面已变化，停止")}
  }
  var nodes:[WebNode]{snapshot.split(separator:"\n").compactMap{WebNode($0)}}
  func act(_ action:String,_ value:String)async throws->String{
@@ -34,10 +42,22 @@ struct WebNode{
   let typing=action=="type"
   let label=typing ? field:value
   guard !label.isEmpty,!Locator.sensitive(label) else{throw problem("请手动确认目标")}
-  let match=nodes.filter{["button","textbox","searchbox","tab","checkbox","radio"].contains($0.role) && Locator.norm($0.label)==Locator.norm(label) && !$0.line.contains(" disabled")}
-  guard match.count==1,let n=match.first else{throw problem("页面上没有唯一可操作的："+label)}
+  func match()->WebNode?{
+   let matches=nodes.filter{["button","textbox","searchbox","tab","checkbox","radio"].contains($0.role) && Locator.norm($0.label)==Locator.norm(label)}
+   guard matches.count==1,!matches[0].line.contains(" disabled") else{return nil}
+   return matches[0]
+  }
+  guard let old=match() else{throw problem("页面上没有唯一可操作的："+label)}
+  let expectedID=fieldID
+  field="";fieldID=""
+  try await Task.sleep(nanoseconds:60000000)
+  try await refresh()
+  guard let n=match(),n.id==old.id,n.role==old.role,n.label==old.label,
+        !typing || expectedID==n.id else{throw problem("操作前目标已改变")}
   let input=["textbox","searchbox"].contains(n.role)
-  let before=nodes.map{String($0.line.drop(while:{$0 != " "}).trimmingCharacters(in:.whitespaces).split(separator:" ",maxSplits:1).last ?? "")}
+  let initial=nodes
+  let heading=initial.first{$0.role=="RootWebArea"}?.label
+  let prior=Set(initial.filter{["status","heading","StaticText"].contains($0.role)}.map{$0.label})
   let result:String
   if typing{
    guard input,n.line.contains("focused"),!n.line.contains("value=\""),!value.isEmpty,!value.contains("\""),!value.contains(where:{$0.isNewline}) else{throw problem("仅可输入已聚焦的空文本框")}
@@ -45,22 +65,36 @@ struct WebNode{
   }else{
    result=try await client.call("click",["uid":n.id])
   }
-  field=""
-  for i in 0..<9{
+  if result.contains(" RootWebArea "){try accept(result)}
+  var evidence:String?
+  for i in 0..<10{
    try Task.checkCancellation()
-   if i==0 && result.contains(" RootWebArea "){try accept(result)}
-   else{
-    if i>0{try await Task.sleep(nanoseconds:UInt64(min(i,4)*55000000))}
-    try await refresh()
-   }
+   try await Task.sleep(nanoseconds:UInt64(min(i+1,4)*50000000))
+   try await refresh()
    let current=nodes.filter{$0.label==n.label && $0.role==n.role}
-   if typing{
-    if current.count==1,current[0].line.contains("value=\""+value+"\""){return "输入已回读"}
-   }else if input{
-    if current.count==1,current[0].line.contains("focused"){field=n.label;return "已聚焦 "+field}
-   }else if before != nodes.map({String($0.line.drop(while:{$0 != " "}).trimmingCharacters(in:.whitespaces).split(separator:" ",maxSplits:1).last ?? "")}){
-    return "页面变化："+String(nodes.filter{$0.role=="StaticText"}.last?.label.prefix(60) ?? "")
+   let same=current.count==1 && current.first?.id==n.id
+   var proof:String?
+   if typing || input{
+    guard same else{throw problem("输入目标已变化")}
+    if typing{
+     if current[0].line.contains("value=\""+value+"\""){proof="输入已回读"}
+    }else if current[0].line.contains("focused"){proof="已聚焦 "+n.label}
+   }else if current.count>1 || (!current.isEmpty && !same){
+    throw problem("操作前目标已改变")
+   }else{
+    let output=nodes.first{["status","heading","StaticText"].contains($0.role) && !prior.contains($0.label)}
+    if current.isEmpty || current[0].line.contains(" disabled") ||
+       nodes.first(where:{$0.role=="RootWebArea"})?.label != heading ||
+       output != nil || ["selected","checked","expanded","pressed"].contains(where:{n.line.contains($0) != current[0].line.contains($0)}){
+     proof="页面变化："+String((output?.label ?? label).prefix(60))
+    }
    }
+   if let proof,evidence==proof{
+    if input && !typing{field=n.label;fieldID=n.id}
+    try Task.checkCancellation()
+    return proof
+   }
+   evidence=proof
   }
   throw problem("未核实网页操作，未重复执行")
  }
@@ -111,10 +145,14 @@ extension Desk{
     guard !expected.isEmpty else{throw fail("请指定要等待的文字")}
     journey.checkpoint=(w,w.url,parts[i...].joined(separator:"，"))
     let limit=ProcessInfo.processInfo.systemUptime+5
-    if i==0{try await w.refresh()}
+    try await w.refresh()
     while true{
      try Task.checkCancellation()
-     if w.nodes.contains(where:{["StaticText","heading","status"].contains($0.role) && $0.label==expected}){break}
+     if w.nodes.contains(where:{["StaticText","heading","status"].contains($0.role) && $0.label==expected}){
+      try await Task.sleep(nanoseconds:70000000)
+      try await w.refresh()
+      if w.nodes.contains(where:{["StaticText","heading","status"].contains($0.role) && $0.label==expected}){break}
+     }
      guard ProcessInfo.processInfo.systemUptime<limit else{throw fail("未看到指定结果，后续操作已停止")}
      try await Task.sleep(nanoseconds:120000000)
      try await w.refresh()

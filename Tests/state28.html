@@ -1,0 +1,18 @@
+<!doctype html><meta charset="utf-8"><title>FM28</title>
+<style>body{padding:8%;font:24px system-ui}button,input{font:inherit;padding:14px} [role=dialog]{position:fixed;inset:32% 30%;background:#eef;border:2px solid #789;padding:25px}</style>
+<main><button id="go">Proceed</button> <label>Code<input id="entry" aria-label="Code"></label></main>
+<script>
+const mode=location.hash.slice(1),go=document.querySelector('#go'),field=document.querySelector('#entry');
+function mark(v){document.title='FM28 '+mode+' '+v}
+mark('Ready')
+let count=0
+go.onclick=()=>{count++;if(mode==='noise'){document.body.style.background='#acb';return}
+ if(mode==='after'){modal();return}
+ mark(count===1&&mode!=='modal'?'Passed':'Wrong')}
+function modal(){const d=document.createElement('div');d.setAttribute('role','dialog');d.setAttribute('aria-modal','true');d.innerText='Review required';document.body.appendChild(d)}
+if(mode==='modal')modal()
+if(mode==='delay'){go.disabled=true;setTimeout(()=>{go.disabled=false;go.style.marginLeft='210px'},1700)}
+if(mode==='move'){let i=0;const timer=setInterval(()=>{go.style.marginLeft=(++i%2)*130+'px';if(i===9)clearInterval(timer)},90)}
+if(mode==='replace')field.onfocus=()=>setTimeout(()=>{const f=field.cloneNode();field.replaceWith(f);f.oninput=()=>mark('Wrong');f.focus()},45)
+field.oninput=()=>mark(mode==='fill'&&field.value==='Delta'?'Passed':'Wrong')
+</script>

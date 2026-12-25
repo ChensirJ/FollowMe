@@ -2,12 +2,15 @@
 FollowMe.app/Contents/MacOS/
 FollowMe.app/Contents/_CodeSignature/
 *.zip
+*.sha256
 *.wav
 *.log
+.update.*
 
 Reports/
 Tests/*.aiff
 
 Runtime/
 FollowMe.app/Contents/Resources/Runtime/
+FollowMe.app/Contents/Resources/*.lproj/
 MCP/node_modules/

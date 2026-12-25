@@ -51,6 +51,7 @@ enum Language {
   return out.joined(separator:"，然后")
  }
  static let labels=[
+  "目标窗口已变化":"Window changed · Stopped","页面加载中，已暂停":"Page still loading · Paused","弹窗阻挡，已停止":"Dialog detected · Stopped",
   "本机应用无匹配":"No matching app","当前窗口没有可读标题":"No readable window title","已核实输入焦点 · ":"Focus confirmed · ",
   "MCP 已退出":"MCP exited",
   "MCP 无响应":"MCP timed out",

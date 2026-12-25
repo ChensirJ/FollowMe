@@ -63,6 +63,7 @@ extension Desk {
    recordStep("原生",i+1,routine.names.count)
    status="切换到 "+n
    let a=try await launch(n)
+   try await safeFront(a)
    guard ws.frontmostApplication==a,a.bundleURL?.resolvingSymlinksInPath().path==routine.paths[i] else{throw fail("前台身份变化，已停止")}
    history.append("open "+n)
   }

@@ -2,7 +2,7 @@
 <h1 align="center">FollowMe</h1>
 <p align="center">在一个悬浮窗里，用语音或文字控制 Mac。</p>
 <p align="center"><a href="README.md">English</a> · <strong>简体中文</strong></p>
-<p align="center"><a href="https://github.com/ChensirJ/FollowMe/releases/download/v3.0.0-build27/FollowMe-3.0.0-build27-arm64.zip"><strong>下载 v3.0.0 · Build 27 · Apple Silicon</strong></a> · <a href="https://github.com/ChensirJ/FollowMe/releases/tag/v3.0.0-build27">更新说明与 SHA-256</a></p>
+<p align="center"><a href="https://github.com/ChensirJ/FollowMe/releases/download/v3.0.0-build28/FollowMe-3.0.0-build28-arm64.zip"><strong>下载 v3.0.0 · Build 28 · Apple Silicon</strong></a> · <a href="https://github.com/ChensirJ/FollowMe/releases/tag/v3.0.0-build28">更新说明与 SHA-256</a></p>
 
 <p align="center"><img src="docs/zh-Hans.png" width="422" alt="FollowMe 中文悬浮窗"></p>
 
@@ -20,7 +20,9 @@ FollowMe 是原生 Swift 编写的 macOS 助手。它通过本机 Ollama 推理�
 
 启动时跟随 macOS 的语言偏好，中文环境显示简体中文，其他语言默认英文。常用指令可以中英文混用，如 `Open Calculator, then open Dictionary`。应用名称与控件标签应以本机实际显示为准。[查看完整中英文指令对照表](Advanced-Commands.md)。
 
-## Build 27 · 双语高级指令
+## Build 28 · 状态保鲜校验与双语高级指令
+
+Build 28 在原生辅助功能与 Chrome DevTools MCP 两条路径中加入了更严格的操作前后核验：锁定当前窗口与页面 URL、页面加载中自动暂停等待、检测到弹窗或模态对话框时立即停止、点击或输入前二次确认控件身份与坐标未漂移，并在滚动后核验滚动条或文本实际变化。
 
 | 任务 | 示例 |
 | --- | --- |
@@ -86,12 +88,7 @@ flowchart TD
 ```sh
 ./prepare-runtime.sh
 ./build.sh
-testdir=$(mktemp -d)
-for suite in Language30 Language27; do
-  swiftc Sources/Language.swift Sources/Advanced.swift "Tests/$suite.swift" -o "$testdir/$suite"
-  "$testdir/$suite" -AppleLanguages '(en)'
-  "$testdir/$suite" -AppleLanguages '(zh-Hans)'
-done
+./test.sh
 ```
 
 源码构建默认临时签名；可设置 `FOLLOWME_SIGN_ID` 使用自己的签名身份。签名变化可能触发重新授权。仓库中的 app 目录是构建模板，请从 Release 获取签名包。
