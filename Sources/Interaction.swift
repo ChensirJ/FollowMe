@@ -43,10 +43,11 @@ extension Desk {
  }
  func observeClicks(){
   mouseWatch?.cancel()
-  var start=Interaction.clicks()
-  var buttons=NSEvent.pressedMouseButtons
-  var hid=CGEventSource.counterForEventType(.hidSystemState,eventType:.leftMouseDown)
   mouseWatch=Task{[weak self] in
+   do{try await Task.sleep(nanoseconds:180000000)}catch{return}
+   var start=Interaction.clicks()
+   var buttons=NSEvent.pressedMouseButtons
+   var hid=CGEventSource.counterForEventType(.hidSystemState,eventType:.leftMouseDown)
    while !Task.isCancelled{
     do{try await Task.sleep(nanoseconds:25000000)}catch{return}
     guard let d=self,d.busy else{return}

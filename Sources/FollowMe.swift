@@ -168,6 +168,59 @@ enum Local {
   }
   for a in ws.runningApplications where a.activationPolicy == .regular {if let u=a.bundleURL{add(u);if let n=a.localizedName,a.processIdentifier != getpid(){catalog[n]=u}}}
  }
+ static let appAliases:[(String,[String])]=[
+  ("谷歌浏览器",["Google Chrome"]),("谷歌",["Google Chrome"]),("chrome",["Google Chrome"]),
+  ("safari浏览器",["Safari","Safari浏览器"]),("浏览器",["Safari","Google Chrome"]),
+  ("系统偏好设置",["系统设置","System Settings"]),("设置",["系统设置","System Settings"]),("settings",["System Settings","系统设置"]),
+  ("访达",["访达","Finder"]),("finder",["Finder","访达"]),
+  ("终端",["终端","Terminal"]),("命令行",["终端","Terminal"]),("terminal",["Terminal","终端"]),
+  ("微信",["微信","WeChat"]),("wechat",["WeChat","微信"]),
+  ("备忘录",["备忘录","Notes"]),("notes",["Notes","备忘录"]),
+  ("日历",["日历","Calendar"]),("calendar",["Calendar","日历"]),
+  ("计算器",["计算器","Calculator"]),("calculator",["Calculator","计算器"]),
+  ("词典",["词典","Dictionary"]),("字典",["词典","Dictionary"]),("dictionary",["Dictionary","词典"]),
+  ("时钟",["时钟","Clock"]),("clock",["Clock","时钟"]),
+  ("音乐",["音乐","Music"]),("music",["Music","音乐"]),
+  ("照片",["照片","Photos"]),("相册",["照片","Photos"]),("photos",["Photos","照片"]),
+  ("邮件",["邮件","Mail"]),("邮箱",["邮件","Mail"]),("mail",["Mail","邮件"]),
+  ("信息",["信息","Messages"]),("短信",["信息","Messages"]),("messages",["Messages","信息"]),
+  ("预览",["预览","Preview"]),("preview",["Preview","预览"]),
+  ("活动监视器",["活动监视器","Activity Monitor"]),("任务管理器",["活动监视器","Activity Monitor"]),
+  ("vscode",["Visual Studio Code"]),("vs code",["Visual Studio Code"]),("代码编辑器",["Visual Studio Code"]),
+  ("飞书",["飞书","Lark","Feishu"]),("钉钉",["钉钉","DingTalk"]),
+  ("网易云音乐",["NeteaseMusic","网易云音乐"]),("网易云",["NeteaseMusic","网易云音乐"])
+ ]
+ func resolveApp(_ raw:String)->String?{
+  let cleaned=raw.trimmingCharacters(in:CharacterSet(charactersIn:" \t\n\r。.,，!！?？;；"))
+  guard !cleaned.isEmpty else{return nil}
+  if catalog[cleaned] != nil{return cleaned}
+  let lower=cleaned.lowercased()
+  if let exact=catalog.keys.first(where:{$0.lowercased()==lower}){return exact}
+  for (alias,targets) in Self.appAliases where alias==lower{
+   for t in targets{
+    if let hit=catalog.keys.first(where:{$0.caseInsensitiveCompare(t) == .orderedSame}){return hit}
+   }
+  }
+  let partial=catalog.keys.filter{$0.lowercased().contains(lower)}
+  if Set(partial.compactMap{catalog[$0]}).count==1,let hit=partial.first{return hit}
+  return nil
+ }
+ func resolveAppPrefix(_ suffix:String)->(name:String,rest:String)?{
+  let trimmed=suffix.trimmingCharacters(in:.whitespaces)
+  if let name=catalog.keys.filter({trimmed.lowercased().hasPrefix($0.lowercased())}).max(by:{$0.count<$1.count}){
+   return (name,String(trimmed.dropFirst(name.count)))
+  }
+  let lower=trimmed.lowercased()
+  for (alias,targets) in Self.appAliases where lower.hasPrefix(alias){
+   for t in targets{
+    if let hit=catalog.keys.first(where:{$0.caseInsensitiveCompare(t) == .orderedSame}){
+     return (hit,String(trimmed.dropFirst(alias.count)))
+    }
+   }
+  }
+  if let name=resolveApp(trimmed){return (name,"")}
+  return nil
+ }
  func launch(_ name:String) async throws ->NSRunningApplication{
   try Task.checkCancellation()
   guard let url=catalog[name] else{throw fail("未找到应用："+name)}
@@ -301,12 +354,20 @@ enum Local {
   var app=target
   if let r=goal.range(of:"^(?:请|帮我|先|请先|请帮我|仅|只)?(?:打开|切换到|启动应用|启动|open )",options:.regularExpression){
    let suffix=goal[r.upperBound...].trimmingCharacters(in:.whitespaces)
-   guard let name=catalog.keys.filter({suffix.lowercased().hasPrefix($0.lowercased())}).max(by:{$0.count<$1.count}) else{throw fail("请明确指定应用原名，未操作原窗口")}
-   app=try await launch(name)
-   history.append("open "+name);progress="已切换 "+name
-   if suffix.dropFirst(name.count).allSatisfy({$0.isPunctuation || $0.isWhitespace}){status="已验证前台："+name;return}
-   goal=String(suffix.dropFirst(name.count)).trimmingCharacters(in:CharacterSet(charactersIn:" ，,。；;"))
-   if goal.hasPrefix("然后"){goal=String(goal.dropFirst(2))}
+   if let matched=resolveAppPrefix(suffix){
+    app=try await launch(matched.name)
+    history.append("open "+matched.name);progress="已切换 "+matched.name
+    if matched.rest.allSatisfy({$0.isPunctuation || $0.isWhitespace}){status="已验证前台："+matched.name;return}
+    goal=matched.rest.trimmingCharacters(in:CharacterSet(charactersIn:" ，,。；;"))
+    if goal.hasPrefix("然后"){goal=String(goal.dropFirst(2))}
+   }else{
+    let cleaned=suffix.trimmingCharacters(in:CharacterSet(charactersIn:" \t\n\r。.,，!！?？;；"))
+    guard !cleaned.isEmpty,!cleaned.contains("然后"),!cleaned.contains("点击"),!cleaned.contains("输入") else{throw fail("请明确指定应用原名，未操作原窗口")}
+    status="匹配本机应用…"
+    let plan=try await infer(cleaned)
+    try await activateRoutine(plan)
+    return
+   }
   }
   let hadLaunch = !pageSearch && goal != request.trimmingCharacters(in:.whitespacesAndNewlines)
   var queue=Locator.clauses(goal)
@@ -334,9 +395,9 @@ enum Local {
     goal=queue.removeFirst();readonly=Locator.readOnly(goal);advance=false;errors=0;last="";past=[];cachedKey=""
    }
    recordStep("桌面",completed+1,completed+queue.count+1)
-   if goal.hasPrefix("打开") && (chained || catalog[String(goal.dropFirst(2)).trimmingCharacters(in:.whitespaces)] != nil){
-    let name=String(goal.dropFirst(2)).trimmingCharacters(in:.whitespaces)
-    guard catalog[name] != nil else{throw fail("未匹配应用全名："+name)}
+   if goal.hasPrefix("打开") && (chained || resolveApp(String(goal.dropFirst(2))) != nil){
+    let rawName=String(goal.dropFirst(2)).trimmingCharacters(in:.whitespaces)
+    guard let name=resolveApp(rawName) else{throw fail("未匹配应用全名："+rawName)}
     app=try await launch(name);pinnedWindow=nil;pinnedPage=nil;pinnedURL=nil;focused=nil;pageLock=nil;checkSearch=false;query=""
     status="前台已核实："+name;history.append(status);advance=true;continue
    }
@@ -818,6 +879,9 @@ final class PillWindow:NSPanel{
  override var canBecomeKey:Bool{true}
  override var canBecomeMain:Bool{false}
 }
+final class FirstMouseHostingView<Content:View>:NSHostingView<Content>{
+ override func acceptsFirstMouse(for event:NSEvent?)->Bool{true}
+}
 final class Grab:NSView{
  override func mouseDown(with event:NSEvent){window?.performDrag(with:event)}
 }
@@ -885,10 +949,10 @@ struct Pill:View{
     }.buttonStyle(.plain).help(localHint)
    }.frame(maxWidth:.infinity,alignment:.leading)
    Button{if d.live{d.stopLive()}else if need{grant()}else if grants.mic == .denied{grants.voiceHelp=true;NSWorkspace.shared.open(URL(string:"x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")!)}else{grants.voiceHelp=true;d.beginLive()}}label:{
-    Image(systemName:d.live ? "mic.fill":"mic").font(.system(size:17,weight:.medium)).foregroundStyle(d.live ? Color.black:Color.white).frame(width:34,height:34).background(d.live ? Color.mint:Color.white.opacity(0.12),in:Circle())
+    Image(systemName:d.live ? "mic.fill":"mic").font(.system(size:17,weight:.medium)).foregroundStyle(d.live ? Color.black:Color.white).frame(width:34,height:34).background(d.live ? Color.mint:Color.white.opacity(0.12),in:Circle()).contentShape(Circle())
    }.help(Language.text(d.live ? "关闭监听并停止":"连续语音"))
    Button{send()}label:{
-    Image(systemName:d.busy || d.listening ? "stop.fill":"arrow.up").font(.system(size:16,weight:.bold)).foregroundStyle(.black).frame(width:34,height:34).background(d.busy || d.listening ? Color.orange:Color.mint,in:Circle())
+    Image(systemName:d.busy || d.listening ? "stop.fill":"arrow.up").font(.system(size:16,weight:.bold)).foregroundStyle(.black).frame(width:34,height:34).background(d.busy || d.listening ? Color.orange:Color.mint,in:Circle()).contentShape(Circle())
    }.help(Language.text(d.busy ? "停止":"执行"))
    }
   }.buttonStyle(.plain).padding(.leading,16).padding(.trailing,13).frame(width:422,height:64)
@@ -957,7 +1021,7 @@ struct Pill:View{
   panel=w;w.isFloatingPanel=true;w.title="FollowMe";w.level = .floating;w.isOpaque=false;w.backgroundColor = .clear;w.hasShadow=true;w.hidesOnDeactivate=false
   w.collectionBehavior=[.canJoinAllSpaces,.fullScreenAuxiliary,.ignoresCycle]
   w.setFrameAutosaveName("FollowMePill")
-  let view=NSHostingView(rootView:Pill(d:desk));w.contentView=view
+  let view=FirstMouseHostingView(rootView:Pill(d:desk));w.contentView=view
   w.orderFrontRegardless()
   desk.capsule=w
   mouseHook=NSEvent.addGlobalMonitorForEvents(matching:[.leftMouseDown,.rightMouseDown,.otherMouseDown]){[weak self] event in

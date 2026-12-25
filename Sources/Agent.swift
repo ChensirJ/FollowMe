@@ -175,9 +175,11 @@ extension Desk {
   }
   if let names=orderedNames(g){try await activateRoutine(appRoutine(names));return}
   let parts=Locator.clauses(g)
-  if parts.allSatisfy({$0.hasPrefix("打开") && !$0.hasPrefix("打开离线网页")}) && (parts.count>1 || catalog[String(g.dropFirst(2)).trimmingCharacters(in:.whitespaces)] != nil){
-   let names=parts.map{String($0.dropFirst(2)).trimmingCharacters(in:.whitespaces)}
-   try await activateRoutine(appRoutine(names));return
+  if !parts.isEmpty,parts.allSatisfy({$0.hasPrefix("打开") && !$0.hasPrefix("打开离线网页")}){
+   let resolved=parts.compactMap{resolveApp(String($0.dropFirst(2)))}
+   if resolved.count==parts.count{
+    try await activateRoutine(appRoutine(resolved));return
+   }
   }
   j.last=nil
   j.origin=ws.frontmostApplication==NSRunningApplication.current ? target:ws.frontmostApplication
