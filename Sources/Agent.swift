@@ -175,15 +175,21 @@ extension Desk {
   }
   if let names=orderedNames(g){try await activateRoutine(appRoutine(names));return}
   let parts=Locator.clauses(g)
-  if !parts.isEmpty,parts.allSatisfy({$0.hasPrefix("打开") && !$0.hasPrefix("打开离线网页")}){
-   let resolved=parts.compactMap{resolveApp(String($0.dropFirst(2)))}
-   if resolved.count==parts.count{
-    try await activateRoutine(appRoutine(resolved));return
+  if parts.allSatisfy({$0.hasPrefix("打开") && !$0.hasPrefix("打开离线网页")}) && (parts.count>1 || catalog[String(g.dropFirst(2)).trimmingCharacters(in:.whitespaces)] != nil){
+   let names=parts.map{String($0.dropFirst(2)).trimmingCharacters(in:.whitespaces)}
+   if names.allSatisfy({catalog[$0] != nil}){
+    try await activateRoutine(appRoutine(names));return
    }
   }
   j.last=nil
   j.origin=ws.frontmostApplication==NSRunningApplication.current ? target:ws.frontmostApplication
-  try await drive(g)
+  let systemCommands = ["本机检查","严格离线","任务记录","清除本次记录","清除经验"]
+  let legacyPrefixes = ["本地搜索","联网搜索","查资料","自主搜索","页面搜索：","打开离线网页","关闭离线网页","网页：","file:///"]
+  if systemCommands.contains(g) || legacyPrefixes.contains(where:g.hasPrefix) || (webSession != nil && target?.processIdentifier == webSession?.owner && webSession?.owner != nil){
+   try await drive(g)
+  }else{
+   try await runSmartAgent(raw)
+  }
  }
  func verifyFront(_ app:NSRunningApplication)async throws->Bool{
   for _ in 0..<25{

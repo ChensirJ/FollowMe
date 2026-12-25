@@ -22,4 +22,10 @@ echo "==> Running VoiceGate29"
 swiftc -swift-version 5 Sources/Voice.swift Tests/VoiceGate29.swift -o "$tmp/VoiceGate29"
 "$tmp/VoiceGate29"
 
+echo "==> Running SmartAgent32"
+cp Sources/SmartAgent.swift "$tmp/KeyMapOnly.swift"
+sed -i '' '/^extension Desk {/,$d' "$tmp/KeyMapOnly.swift"
+swiftc -parse-as-library -swift-version 5 Sources/Language.swift Sources/Advanced.swift Sources/Speech.swift Sources/Brain.swift "$tmp/KeyMapOnly.swift" Tests/SmartAgent32.swift -o "$tmp/SmartAgent32"
+"$tmp/SmartAgent32"
+
 echo "All checks passed."

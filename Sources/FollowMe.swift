@@ -168,102 +168,6 @@ enum Local {
   }
   for a in ws.runningApplications where a.activationPolicy == .regular {if let u=a.bundleURL{add(u);if let n=a.localizedName,a.processIdentifier != getpid(){catalog[n]=u}}}
  }
- static let appAliases:[(String,[String])]=[
-  ("谷歌浏览器",["Google Chrome"]),("谷歌",["Google Chrome"]),("chrome",["Google Chrome"]),
-  ("safari浏览器",["Safari","Safari浏览器"]),("浏览器",["Safari","Google Chrome"]),
-  ("系统偏好设置",["系统设置","System Settings"]),("设置",["系统设置","System Settings"]),("settings",["System Settings","系统设置"]),
-  ("访达",["访达","Finder"]),("finder",["Finder","访达"]),
-  ("终端",["终端","Terminal"]),("命令行",["终端","Terminal"]),("terminal",["Terminal","终端"]),
-  ("微信",["微信","WeChat"]),("wechat",["WeChat","微信"]),
-  ("备忘录",["备忘录","Notes"]),("notes",["Notes","备忘录"]),
-  ("日历",["日历","Calendar"]),("calendar",["Calendar","日历"]),
-  ("计算器",["计算器","Calculator"]),("calculator",["Calculator","计算器"]),
-  ("词典",["词典","Dictionary"]),("字典",["词典","Dictionary"]),("dictionary",["Dictionary","词典"]),
-  ("时钟",["时钟","Clock"]),("clock",["Clock","时钟"]),
-  ("音乐",["音乐","Music"]),("music",["Music","音乐"]),
-  ("照片",["照片","Photos"]),("相册",["照片","Photos"]),("photos",["Photos","照片"]),
-  ("邮件",["邮件","Mail"]),("邮箱",["邮件","Mail"]),("mail",["Mail","邮件"]),
-  ("信息",["信息","Messages"]),("短信",["信息","Messages"]),("messages",["Messages","信息"]),
-  ("预览",["预览","Preview"]),("preview",["Preview","预览"]),
-  ("活动监视器",["活动监视器","Activity Monitor"]),("任务管理器",["活动监视器","Activity Monitor"]),
-  ("vscode",["Visual Studio Code"]),("vs code",["Visual Studio Code"]),("代码编辑器",["Visual Studio Code"]),
-  ("飞书",["飞书","Lark","Feishu"]),("钉钉",["钉钉","DingTalk"]),
-  ("网易云音乐",["NeteaseMusic","网易云音乐"]),("网易云",["NeteaseMusic","网易云音乐"])
- ]
- func resolveApp(_ raw:String)->String?{
-  let cleaned=raw.trimmingCharacters(in:CharacterSet(charactersIn:" \t\n\r。.,，!！?？;；"))
-  guard !cleaned.isEmpty else{return nil}
-  if catalog[cleaned] != nil{return cleaned}
-  let lower=cleaned.lowercased()
-  if let exact=catalog.keys.first(where:{$0.lowercased()==lower}){return exact}
-  for (alias,targets) in Self.appAliases where alias==lower{
-   for t in targets{
-    if let hit=catalog.keys.first(where:{$0.caseInsensitiveCompare(t) == .orderedSame}){return hit}
-   }
-  }
-  let partial=catalog.keys.filter{$0.lowercased().contains(lower)}
-  if Set(partial.compactMap{catalog[$0]}).count==1,let hit=partial.first{return hit}
-  return nil
- }
- func resolveAppPrefix(_ suffix:String)->(name:String,rest:String)?{
-  let trimmed=suffix.trimmingCharacters(in:.whitespaces)
-  if let name=catalog.keys.filter({trimmed.lowercased().hasPrefix($0.lowercased())}).max(by:{$0.count<$1.count}){
-   return (name,String(trimmed.dropFirst(name.count)))
-  }
-  let lower=trimmed.lowercased()
-  for (alias,targets) in Self.appAliases where lower.hasPrefix(alias){
-   for t in targets{
-    if let hit=catalog.keys.first(where:{$0.caseInsensitiveCompare(t) == .orderedSame}){
-     return (hit,String(trimmed.dropFirst(alias.count)))
-    }
-   }
-  }
-  if let name=resolveApp(trimmed){return (name,"")}
-  return nil
- }
- static func sendHotkey(_ keyCode:CGKeyCode,_ flags:CGEventFlags,to pid:pid_t)->Bool{
-  guard let down=CGEvent(keyboardEventSource:nil,virtualKey:keyCode,keyDown:true),
-        let up=CGEvent(keyboardEventSource:nil,virtualKey:keyCode,keyDown:false) else{return false}
-  down.flags=flags;up.flags=flags
-  down.postToPid(pid);up.postToPid(pid)
-  return true
- }
- static func windowShortcut(_ raw:String)->(keyCode:CGKeyCode,flags:CGEventFlags,label:String)?{
-  let s=raw.trimmingCharacters(in:CharacterSet(charactersIn:" \t\n\r。.,，!！?？;；")).lowercased().replacingOccurrences(of:" ",with:"")
-  let hasTab=s.contains("tab") || s.contains("标签") || s.contains("分页")
-  if hasTab{
-   if s.contains("新建") || s.contains("新tab") || s.contains("新标签") || s.contains("新的tab") || s.contains("新的标签"){
-    return (17,.maskCommand,"已新建标签页")
-   }
-   if s.contains("下一个") || s.contains("右边") || s.contains("右侧") || s.contains("后一个"){
-    return (48,.maskControl,"已切换到下一个标签页")
-   }
-   if s.contains("上一个") || s.contains("左边") || s.contains("左侧") || s.contains("前一个"){
-    return (48,[.maskControl,.maskShift],"已切换到上一个标签页")
-   }
-   if s.contains("最后一个") || s.contains("末尾"){
-    return (25,.maskCommand,"已切换到最后一个标签页")
-   }
-   let digits:[(String,CGKeyCode,String)]=[
-    ("1",18,"1"),("一",18,"1"),("2",19,"2"),("二",19,"2"),("两",19,"2"),
-    ("3",20,"3"),("三",20,"3"),("4",21,"4"),("四",21,"4"),
-    ("5",23,"5"),("五",23,"5"),("6",22,"6"),("六",22,"6"),
-    ("7",26,"7"),("七",26,"7"),("8",28,"8"),("八",28,"8"),("9",25,"9"),("九",25,"9")
-   ]
-   for (token,code,num) in digits where s.contains("第"+token) || s.hasPrefix(token+"个"){
-    return (code,.maskCommand,"已切换到第 "+num+" 个标签页")
-   }
-  }
-  if ["刷新","刷新页面","刷新网页","重新加载","重新加载页面"].contains(s){return (15,.maskCommand,"已刷新当前页面")}
-  if ["后退","返回上一页","网页后退","上一页"].contains(s){return (33,.maskCommand,"已返回上一页")}
-  if ["前进","网页前进","下一页"].contains(s){return (30,.maskCommand,"已前进到下一页")}
-  return nil
- }
- static func looksLikeUIElement(_ text:String)->Bool{
-  let lower=text.lowercased()
-  let hints=["tab","标签","页面","网页","链接","按钮","菜单","选项","第","这个","那个","新","弹窗","侧边栏","详情","评论","视频","文章","图片","结果","窗口","列表","输入框","搜索框","图标"]
-  return hints.contains(where:lower.contains)
- }
  func launch(_ name:String) async throws ->NSRunningApplication{
   try Task.checkCancellation()
   guard let url=catalog[name] else{throw fail("未找到应用："+name)}
@@ -395,34 +299,14 @@ enum Local {
   }else if try await routeWeb(goal){return}
   var feed=Feed();defer{feed.close()}
   var app=target
-  if let shortcut=Self.windowShortcut(goal){
-   guard let a=app,a.processIdentifier != getpid() else{throw fail("请先切换到任意目标应用")}
-   guard AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt":true] as CFDictionary) else{throw fail("请给 FollowMe 开启辅助功能并重启")}
-   a.activate(options:[])
-   for _ in 0..<16 where ws.frontmostApplication != a{try await Task.sleep(nanoseconds:25000000)}
-   guard ws.frontmostApplication==a else{throw fail("前台已切换，停止")}
-   guard Self.sendHotkey(shortcut.keyCode,shortcut.flags,to:a.processIdentifier) else{throw fail("无法发送快捷键")}
-   try await Task.sleep(nanoseconds:120000000)
-   status=shortcut.label;history.append(shortcut.label);return
-  }
   if let r=goal.range(of:"^(?:请|帮我|先|请先|请帮我|仅|只)?(?:打开|切换到|启动应用|启动|open )",options:.regularExpression){
    let suffix=goal[r.upperBound...].trimmingCharacters(in:.whitespaces)
-   if let matched=resolveAppPrefix(suffix){
-    app=try await launch(matched.name)
-    history.append("open "+matched.name);progress="已切换 "+matched.name
-    if matched.rest.allSatisfy({$0.isPunctuation || $0.isWhitespace}){status="已验证前台："+matched.name;return}
-    goal=matched.rest.trimmingCharacters(in:CharacterSet(charactersIn:" ，,。；;"))
-    if goal.hasPrefix("然后"){goal=String(goal.dropFirst(2))}
-   }else{
-    let cleaned=suffix.trimmingCharacters(in:CharacterSet(charactersIn:" \t\n\r。.,，!！?？;；"))
-    if !cleaned.isEmpty,!cleaned.contains("然后"),!cleaned.contains("点击"),!cleaned.contains("输入"),!Self.looksLikeUIElement(cleaned){
-     status="匹配本机应用…"
-     if let plan=try? await infer(cleaned){
-      try await activateRoutine(plan)
-      return
-     }
-    }
-   }
+   guard let name=catalog.keys.filter({suffix.lowercased().hasPrefix($0.lowercased())}).max(by:{$0.count<$1.count}) else{throw fail("请明确指定应用原名，未操作原窗口")}
+   app=try await launch(name)
+   history.append("open "+name);progress="已切换 "+name
+   if suffix.dropFirst(name.count).allSatisfy({$0.isPunctuation || $0.isWhitespace}){status="已验证前台："+name;return}
+   goal=String(suffix.dropFirst(name.count)).trimmingCharacters(in:CharacterSet(charactersIn:" ，,。；;"))
+   if goal.hasPrefix("然后"){goal=String(goal.dropFirst(2))}
   }
   let hadLaunch = !pageSearch && goal != request.trimmingCharacters(in:.whitespacesAndNewlines)
   var queue=Locator.clauses(goal)
@@ -450,9 +334,9 @@ enum Local {
     goal=queue.removeFirst();readonly=Locator.readOnly(goal);advance=false;errors=0;last="";past=[];cachedKey=""
    }
    recordStep("桌面",completed+1,completed+queue.count+1)
-   if goal.hasPrefix("打开") && (chained || resolveApp(String(goal.dropFirst(2))) != nil){
-    let rawName=String(goal.dropFirst(2)).trimmingCharacters(in:.whitespaces)
-    guard let name=resolveApp(rawName) else{throw fail("未匹配应用全名："+rawName)}
+   if goal.hasPrefix("打开") && (chained || catalog[String(goal.dropFirst(2)).trimmingCharacters(in:.whitespaces)] != nil){
+    let name=String(goal.dropFirst(2)).trimmingCharacters(in:.whitespaces)
+    guard catalog[name] != nil else{throw fail("未匹配应用全名："+name)}
     app=try await launch(name);pinnedWindow=nil;pinnedPage=nil;pinnedURL=nil;focused=nil;pageLock=nil;checkSearch=false;query=""
     status="前台已核实："+name;history.append(status);advance=true;continue
    }
@@ -998,7 +882,7 @@ struct Pill:View{
     Button(Language.text("去设置")){grant()}.font(.system(size:12,weight:.semibold)).foregroundStyle(.black).padding(.horizontal,10).frame(height:34).background(Color.mint,in:Capsule())
    }else{
    VStack(alignment:.leading,spacing:3){
-    TextField(Language.pick("输入任务或「自主：」描述用途","Type a task or use Auto: …"),text:$d.input).focused($typing).onChange(of:d.wakeCount){_,_ in typing=true}.textFieldStyle(.plain).font(.system(size:15)).onSubmit{send()}.disabled(d.busy || d.listening)
+    TextField(Language.pick("直接说或输入任何任务…","Type or speak any task…"),text:$d.input).focused($typing).onChange(of:d.wakeCount){_,_ in typing=true}.textFieldStyle(.plain).font(.system(size:15)).onSubmit{send()}.disabled(d.busy || d.listening)
     Button{if need{grant()}else if grants.voiceHelp && grants.mic != .authorized{NSWorkspace.shared.open(URL(string:"x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")!)}}label:{
      Text(localHint).font(.system(size:11)).foregroundStyle(need ? Color.orange : Color.white.opacity(0.68)).lineLimit(1).truncationMode(.middle)
     }.buttonStyle(.plain).help(localHint)
@@ -1023,6 +907,7 @@ struct Pill:View{
      Button(Language.text(cmd)){d.input=Language.text(cmd);d.startChain()}.disabled(d.busy || d.live)
     }
     Divider()
+    Button(Language.pick("模型设置…","Model Settings…")){SettingsWindowController.shared.show()}
     Button(Language.text("权限指引")){grants.tip=0;grants.asked=true}.disabled(!need || d.busy)
     Text("FollowMe 3.0 · Build "+(Bundle.main.object(forInfoDictionaryKey:"CFBundleVersion") as? String ?? "?"))
     Button(Language.text("本机检查")){d.input=Language.text("本机检查");d.startChain()}.disabled(d.busy || d.live)
