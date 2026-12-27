@@ -88,3 +88,7 @@ Install Xcode Command Line Tools and the official arm64 Node.js 22.23.5 distribu
 ```
 
 Local builds use ad hoc signing unless you set `FOLLOWME_SIGN_ID` to your own signing identity. Changing signatures can require reauthorization. The repository app directory is a build template, not the signed download.
+
+## License scope
+
+MITNC-1.1 applies only to original project material that the project copyright holder has authority to relicense. Third-party material, dependencies, and assets remain subject to their respective licenses. See [LICENSE](LICENSE).
